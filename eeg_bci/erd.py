@@ -9,6 +9,8 @@ Following Pfurtscheller & Lopes da Silva (1999):
   3. average that power across trials
   4. compare each moment to the average power in a pre-cue baseline
 """
+import warnings
+
 import numpy as np
 from scipy.signal import butter, sosfiltfilt
 
@@ -49,7 +51,8 @@ def smooth(x, n_samples):
     return total / count
 
 
-def erd_percent(filtered_trials, times, baseline=(-1.0, 0.0), smooth_samples=1):
+def erd_percent(filtered_trials, times, baseline=(-1.0, 0.0), smooth_samples=1,
+                per_trial=False, min_baseline_power=1e-6):
     """ERD% for every channel and time point.
 
     Parameters
@@ -58,15 +61,43 @@ def erd_percent(filtered_trials, times, baseline=(-1.0, 0.0), smooth_samples=1):
     times : array (n_times,), seconds relative to the cue
     baseline : (start, end) in seconds, the reference period before the cue
     smooth_samples : width of the moving-average window, in samples
+    per_trial : if False (default), average power across trials first and
+        return one ERD curve per channel (the classic Pfurtscheller method).
+        If True, return an ERD curve for every trial, each relative to that
+        trial's own baseline.
+    min_baseline_power : baseline power (in the input's units squared, µV²
+        for this project) at or below which a channel counts as flat. Its ERD
+        is returned as NaN with a RuntimeWarning. Real mu baselines here are
+        about 0.3-30 µV², so the default only catches dead electrodes.
 
     Returns
     -------
-    erd : array (n_channels, n_times), in percent
+    erd : array (n_channels, n_times), or (n_trials, n_channels, n_times)
+        when per_trial=True, in percent
+
+    The two are related exactly: the default result equals the average of the
+    per-trial results weighted by each trial's baseline power. Trials with a
+    strong rhythm before the cue therefore count more in the default result.
     """
     power = band_power(filtered_trials)          # (trials, channels, times)
-    mean_power = power.mean(axis=0)              # (channels, times)
-    mean_power = smooth(mean_power, smooth_samples)
+    if not per_trial:
+        power = power.mean(axis=0)               # (channels, times)
+    power = smooth(power, smooth_samples)
 
     in_baseline = (times >= baseline[0]) & (times < baseline[1])
-    ref = mean_power[:, in_baseline].mean(axis=1, keepdims=True)  # (channels, 1)
-    return (mean_power - ref) / ref * 100.0
+    ref = power[..., in_baseline].mean(axis=-1, keepdims=True)  # (..., channels, 1)
+
+    # A flat or disconnected electrode has (almost) no baseline power, and
+    # dividing by it gives inf/NaN or huge meaningless percentages. Mark those
+    # curves as NaN, so they show up as gaps instead of fake ERD, and warn.
+    # `not (ref > min)` also catches a NaN baseline.
+    bad = ~(ref > min_baseline_power)
+    if bad.any():
+        where = [tuple(int(i) for i in idx) for idx in np.argwhere(bad[..., 0])]
+        what = "(trial, channel)" if per_trial else "channel"
+        warnings.warn(
+            f"Baseline power <= {min_baseline_power:g} for {what} {where}; "
+            "flat electrode? ERD set to NaN there.",
+            RuntimeWarning, stacklevel=2)
+        ref = np.where(bad, np.nan, ref)
+    return (power - ref) / ref * 100.0

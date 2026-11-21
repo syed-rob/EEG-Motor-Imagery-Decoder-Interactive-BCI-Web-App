@@ -58,6 +58,73 @@ def test_baseline_averages_to_zero():
     assert np.allclose(erd[:, baseline].mean(axis=1), 0.0)
 
 
+def test_per_trial_shape():
+    erd = erd_percent(synthetic_trials(n_trials=5), TIMES, per_trial=True)
+    assert erd.shape == (5, 2, TIMES.size)
+
+
+def test_per_trial_and_pooled_agree_on_synthetic_sine():
+    """Every synthetic trial has the same baseline power, so each trial's own
+    ERD is -75 %, and the average of them matches the pooled result."""
+    trials = synthetic_trials()
+    pooled = task_window_mean(erd_percent(trials, TIMES))
+    singles = erd_percent(trials, TIMES, per_trial=True)            # (60, 2, 800)
+    per_trial_means = np.stack([task_window_mean(e) for e in singles])  # (60, 2)
+
+    # Each single trial already gives the hand-calculated answer.
+    assert np.allclose(per_trial_means[:, 0], -75.0, atol=1.0)
+    assert np.allclose(per_trial_means[:, 1], 0.0, atol=1.0)
+    # And averaging them agrees with the pooled method.
+    assert per_trial_means.mean(axis=0) == pytest.approx(pooled, abs=1.0)
+
+
+def test_pooled_is_baseline_weighted_mean_of_per_trial():
+    """Exact identity, for any data: pooled ERD = per-trial ERDs averaged with
+    each trial's baseline power as its weight. Trials here have very different
+    baseline power, so a plain mean would NOT match."""
+    rng = np.random.default_rng(3)
+    scale = rng.uniform(0.3, 5.0, size=(20, 1, 1))     # 100x spread in power
+    trials = scale * rng.normal(size=(20, 2, TIMES.size))
+    pooled = erd_percent(trials, TIMES, smooth_samples=80)
+    singles = erd_percent(trials, TIMES, smooth_samples=80, per_trial=True)
+
+    power = smooth(trials ** 2, 80)
+    weights = power[..., TIMES < 0].mean(axis=-1)       # (20, 2) baseline power
+    weighted = (singles * weights[..., None]).sum(axis=0) / weights.sum(axis=0)[:, None]
+    assert np.allclose(weighted, pooled)
+
+
+@pytest.mark.parametrize("flat_amplitude", [0.0, 1e-9])
+def test_flat_channel_gives_nan_and_warns(flat_amplitude):
+    """A dead electrode (exactly zero, or only tiny numerical noise) must not
+    produce an ERD number; the healthy channel must be unaffected."""
+    trials = synthetic_trials()
+    trials[:, 1] *= flat_amplitude
+    with pytest.warns(RuntimeWarning, match=r"channel \[\(1,\)\]"):
+        erd = erd_percent(trials, TIMES)
+    assert np.all(np.isnan(erd[1]))
+    assert task_window_mean(erd)[0] == pytest.approx(-75.0, abs=1.0)
+
+
+def test_flat_trial_only_blanks_that_trial_in_per_trial_mode():
+    trials = synthetic_trials(n_trials=5)
+    trials[3, 0] = 0.0                       # trial 3, channel 0 goes flat
+    with pytest.warns(RuntimeWarning, match=r"\(3, 0\)"):
+        erd = erd_percent(trials, TIMES, per_trial=True)
+    assert np.all(np.isnan(erd[3, 0]))
+    assert not np.isnan(np.delete(erd.reshape(10, -1), 3 * 2 + 0, axis=0)).any()
+
+
+def test_small_but_real_baseline_is_not_flagged():
+    """Weak real channels (here 0.05 µV amplitude, 0.00125 µV² power, far below
+    anything in the dataset) must pass without a warning."""
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")       # any warning fails the test
+        erd = erd_percent(0.05 * synthetic_trials(), TIMES)
+    assert task_window_mean(erd)[0] == pytest.approx(-75.0, abs=1.0)
+
+
 def test_still_minus_75_after_mu_bandpass():
     """Filtering to 8-13 Hz must not distort a 10 Hz signal's ERD."""
     filtered = bandpass(synthetic_trials(), FS, 8, 13)
