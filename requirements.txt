@@ -1,5 +1,9 @@
-numpy
-scipy
-matplotlib
-mne
-pytest
+# Runtime (used by Streamlit Community Cloud to install the app)
+numpy==2.5.4
+scipy==1.18.1
+matplotlib==3.11.2
+mne==1.13.2
+streamlit==1.67.0
+
+# Tests only
+pytest==9.1.1
