@@ -16,11 +16,60 @@ eegmmidb, subjects S001–S010, runs 3/4/7/8/11/12). The EDF recordings are in
 - **Brain movie**: animated scalp map of mu/beta power over time for one trial
   or the average of one hand's trials.
 - **Trial by trial**: the decoder's score for every trial, true vs predicted.
-- **Leaderboard**: decoder accuracy for all 10 subjects, real vs imagined.
+- **Leaderboard**: decoder accuracy for all 10 subjects, real vs imagined,
+  averaged over 10 cross-validation splits.
 
 The decoder (`eeg_bci/decoder.py`) is Common Spatial Patterns + log band power
 + linear discriminant analysis, written in NumPy. Accuracy is always 5-fold
 cross-validated, so no trial is predicted by a model that trained on it.
+
+## Results
+
+Left vs right decoding accuracy with the default decoder (8-30 Hz, 0.5-2.5 s after
+the cue, 4 CSP filters), 45 trials per subject and task. **cv mean** is the mean of
+10 random 5-fold cross-validation splits, with the range in brackets. **run-out**
+trains on two recording runs and tests on the third. Chance is 50%. ★ = above 64.4%
+(p < 0.05, one-sided binomial). ★★ = above 73.3% (Bonferroni-corrected for 20 tests).
+
+| Subject | Real: cv mean | Real: run-out | Imagined: cv mean | Imagined: run-out |
+|---|---|---|---|---|
+| S001 | 56.9% [49-69] | 64% | 73.1% [67-80] ★ | 76% |
+| S002 | 52.4% [44-62] | 56% | 90.0% [87-93] ★★ | 91% |
+| S003 | 53.8% [44-62] | 56% | 58.7% [49-64] | 58% |
+| S004 | 49.6% [44-58] | 58% | 54.4% [40-62] | 56% |
+| S005 | 51.3% [40-67] | 51% | 62.7% [56-73] | 62% |
+| S006 | 44.7% [31-56] | 47% | 34.9% [27-40] | 47% |
+| S007 | 86.2% [78-91] ★★ | 84% | 96.0% [93-98] ★★ | 89% |
+| S008 | 39.1% [31-47] | 51% | 53.6% [44-60] | 64% |
+| S009 | 43.3% [33-56] | 42% | 30.7% [18-42] | 38% |
+| S010 | 75.6% [69-84] ★★ | 69% | 63.3% [56-73] | 64% |
+| **Mean** | **55.3%** | | **61.7%** | |
+
+![Decoding accuracy per subject](figures/decoding_accuracy.png)
+
+**Summary.** Single-trial left/right decoding works very well for some people: S002
+and S007 imagined at 90-96%, which carries over to a held-out recording run. It
+doesn't work for most. Across the 10 subjects neither average is significantly above
+chance (one-sided t-test vs 50%: imagined p = 0.055, real p = 0.14), which matches
+the "BCI inefficiency" reported in the literature.
+
+- **Real movement did not decode better than imagined, contrary to the proposal.**
+  Real movement gives a *stronger* ERD, but on both hemispheres at once, so there is
+  less left-vs-right difference to decode. Imagery gives a weaker but one-sided drop
+  (61.7% vs 55.3%; the difference is not significant, Wilcoxon p = 0.32).
+- **Below-chance scores (S006, S009 imagined) are not a bug.** With shuffled labels
+  the pipeline scores 52% ± 8%, so it has no built-in bias. These subjects' decoders
+  fit their training trials (~90%) but not new ones. That is overfitting with 64
+  channels and ~36 training trials when there is no real signal.
+
+Reproduce with `.venv/bin/python scripts/decode_all.py` (about 10 s). It also writes
+`figures/decoding_results.csv`. [`docs/how_it_works.md`](docs/how_it_works.md)
+explains the full pipeline and these results in detail.
+
+## Tests
+
+`.venv/bin/python -m pytest` runs 38 tests on synthetic data with known answers
+(about 2 s).
 
 ## Run the app locally
 

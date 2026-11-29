@@ -15,6 +15,7 @@ are fitted on training trials only, then asked about trials they never saw.
 """
 import numpy as np
 from scipy.linalg import eigh
+from scipy.stats import binom
 
 from eeg_bci.erd import bandpass
 from eeg_bci.loading import load_run, cut_trials
@@ -28,20 +29,29 @@ DEFAULT_N_FILTERS = 4
 
 # ---------------------------------------------------------------- data -----
 
+def load_runs(subject, runs, band, tmin=-1.0, tmax=4.0):
+    """Band-passed trials for one subject, kept separate for each run.
+
+    Returns per_run (a list of (trials, labels), one entry per run), times,
+    channels, fs.
+    """
+    per_run = []
+    for run in runs:
+        signal, fs, channels, events = load_run(subject, run)
+        filtered = bandpass(signal, fs, *band)   # filter before cutting
+        trials, labels, times = cut_trials(filtered, fs, events, tmin, tmax)
+        per_run.append((trials, labels))
+    return per_run, times, channels, fs
+
+
 def load_trials(subject, runs, band, tmin=-1.0, tmax=4.0):
     """All-channel band-passed trials for one subject, pooled over runs.
 
     Returns trials (n_trials, n_channels, n_times), labels, times, channels, fs.
     """
-    all_trials, all_labels = [], []
-    for run in runs:
-        signal, fs, channels, events = load_run(subject, run)
-        filtered = bandpass(signal, fs, *band)   # filter before cutting
-        trials, labels, times = cut_trials(filtered, fs, events, tmin, tmax)
-        all_trials.append(trials)
-        all_labels.append(labels)
-    return (np.concatenate(all_trials), np.concatenate(all_labels),
-            times, channels, fs)
+    per_run, times, channels, fs = load_runs(subject, runs, band, tmin, tmax)
+    return (np.concatenate([t for t, _ in per_run]),
+            np.concatenate([l for _, l in per_run]), times, channels, fs)
 
 
 def crop(trials, times, window):
@@ -170,3 +180,41 @@ def cross_val_predict(trials, labels, n_filters=DEFAULT_N_FILTERS, k=5, seed=0):
 
 def accuracy(preds, labels):
     return float(np.mean(np.asarray(preds) == np.asarray(labels)))
+
+
+# ---------------------------------------------------------- evaluation -----
+
+N_SEEDS = 10   # repeated cross-validation: one 5-fold split is noisy
+
+
+def repeated_cv_accuracy(trials, labels, n_filters=DEFAULT_N_FILTERS, k=5,
+                         seeds=range(N_SEEDS)):
+    """Cross-validated accuracy for several random fold splits.
+
+    With ~45 trials a single 5-fold split can swing by 10-15 points depending
+    only on which trials land in which fold, so report the mean of these.
+    """
+    return np.array([accuracy(cross_val_predict(trials, labels, n_filters, k, seed)[0], labels)
+                     for seed in seeds])
+
+
+def leave_one_run_out(per_run, n_filters=DEFAULT_N_FILTERS):
+    """Train on all runs but one, test on the held-out run; one accuracy per run.
+
+    per_run is a list of (trials, labels), already cropped. This is closer to
+    real BCI use than shuffled folds: the decoder is tested on a later (or
+    earlier) recording than the ones it learned from.
+    """
+    accs = []
+    for i, (test_x, test_y) in enumerate(per_run):
+        train_x = np.concatenate([x for j, (x, _) in enumerate(per_run) if j != i])
+        train_y = np.concatenate([y for j, (_, y) in enumerate(per_run) if j != i])
+        accs.append(accuracy(predict(fit_decoder(train_x, train_y, n_filters), test_x), test_y))
+    return np.array(accs)
+
+
+def chance_threshold(n, alpha=0.05, n_tests=1):
+    """Lowest accuracy on n trials that a coin-flipper reaches with probability
+    at most alpha / n_tests (one-sided binomial test, Bonferroni-corrected
+    when n_tests > 1)."""
+    return (binom.ppf(1 - alpha / n_tests, n, 0.5) + 1) / n

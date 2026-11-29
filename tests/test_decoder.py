@@ -8,8 +8,9 @@ import numpy as np
 import pytest
 
 from eeg_bci.decoder import (
-    accuracy, covariance, crop, cross_val_predict, csp_features, fit_csp,
-    fit_decoder, predict, stratified_folds,
+    accuracy, chance_threshold, covariance, crop, cross_val_predict,
+    csp_features, fit_csp, fit_decoder, leave_one_run_out, predict,
+    repeated_cv_accuracy, stratified_folds,
 )
 
 
@@ -86,3 +87,26 @@ def test_crop_keeps_half_open_window():
     times = np.arange(-160, 640) / 160.0
     out = crop(np.zeros((3, 2, len(times))), times, (0.5, 2.5))
     assert out.shape[-1] == 320
+
+
+def test_chance_threshold_matches_binomial():
+    # 45 trials: 29/45 = 64% is the first count a coin reaches < 5% of the time.
+    assert chance_threshold(45) == pytest.approx(29 / 45)
+    # Bonferroni over 20 tests (alpha 0.0025) needs 33/45 = 73%.
+    assert chance_threshold(45, n_tests=20) == pytest.approx(33 / 45)
+
+
+def test_repeated_cv_gives_one_accuracy_per_seed():
+    trials, labels = synthetic()
+    accs = repeated_cv_accuracy(trials, labels, n_filters=2, seeds=range(3))
+    assert accs.shape == (3,)
+    assert (accs > 0.9).all()
+
+
+def test_leave_one_run_out_tests_each_run_once():
+    trials, labels = synthetic()
+    order = np.random.default_rng(4).permutation(len(labels))
+    runs = [(trials[order[i::3]], labels[order[i::3]]) for i in range(3)]
+    accs = leave_one_run_out(runs, n_filters=2)
+    assert accs.shape == (3,)
+    assert (accs > 0.9).all()

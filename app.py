@@ -14,18 +14,21 @@ import matplotlib.pyplot as plt
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
-from scipy.stats import binom
 
 from eeg_bci.decoder import (
-    DEFAULT_BAND, DEFAULT_N_FILTERS, DEFAULT_WINDOW,
-    accuracy, crop, cross_val_predict, fit_decoder, load_trials,
+    DEFAULT_BAND, DEFAULT_N_FILTERS, DEFAULT_WINDOW, N_SEEDS,
+    accuracy, chance_threshold, crop, cross_val_predict, fit_decoder,
+    load_trials, repeated_cv_accuracy,
 )
 from eeg_bci.erd import BETA_BAND, MU_BAND, erd_percent
 from eeg_bci.loading import DATA_DIR, IMAGINED_RUNS, REAL_RUNS
 from eeg_bci.scalp import electrode_xy, interpolate
 from eeg_bci.spatial import laplacian
 
-warnings.filterwarnings("ignore", category=RuntimeWarning)  # flat-channel ERD notes
+# erd_percent warns when an electrode is flat and returns NaN there (shown as a
+# gap in the scalp maps). Hide only that notice; other warnings stay visible.
+warnings.filterwarnings("ignore", message=r"Baseline power <= .*flat electrode",
+                        category=RuntimeWarning)
 
 st.set_page_config(page_title="Read my mind: EEG BCI demo", layout="wide")
 
@@ -59,13 +62,15 @@ def csp_patterns(subject, condition, band, window, n_filters):
 
 @st.cache_data(show_spinner="Scoring every subject (first load only)...")
 def leaderboard():
+    """Mean accuracy over N_SEEDS random 5-fold splits (one split is noisy)."""
     rows = []
     for s in SUBJECTS:
         for condition in CONDITIONS:
             trials, labels, times, _, _ = load_trials(s, CONDITIONS[condition], DEFAULT_BAND)
-            preds, _ = cross_val_predict(crop(trials, times, DEFAULT_WINDOW), labels)
+            accs = repeated_cv_accuracy(crop(trials, times, DEFAULT_WINDOW), labels)
             rows.append({"subject": f"S{s:03d}", "condition": condition,
-                         "accuracy": accuracy(preds, labels), "trials": len(labels)})
+                         "accuracy": accs.mean(), "low": accs.min(), "high": accs.max(),
+                         "trials": len(labels)})
     return rows
 
 
@@ -83,11 +88,6 @@ def trial_erd(subject, condition, band, which):
     if isinstance(which, str):
         return erd_percent(trials[labels == which], times, smooth_samples=smooth), times
     return erd_percent(trials[[which]], times, smooth_samples=smooth, per_trial=True)[0], times
-
-
-def chance_threshold(n, alpha=0.05):
-    """Accuracy a coin-flipper beats only 5% of the time with n trials."""
-    return (binom.ppf(1 - alpha, n, 0.5) + 1) / n
 
 
 # ---------------------------------------------------------------- figures --
@@ -139,7 +139,8 @@ st.markdown(
     "the opposite side of your brain go quiet for a moment. EEG electrodes on the scalp "
     "can pick that up. This app uses recordings of 10 volunteers from the "
     "[PhysioNet EEG Motor Movement/Imagery dataset](https://physionet.org/content/eegmmidb/1.0.0/). "
-    "Each one either opened and closed a fist or just imagined it, about 45 times per hand. "
+    "Each one either opened and closed a fist or just imagined it: 45 trials in total "
+    "per task, about 22 per hand. "
     "A **decoder** (Common Spatial Patterns + band power + a linear classifier) learns "
     "to guess the hand from 2 seconds of EEG. Can you beat it?"
 )
@@ -241,6 +242,12 @@ with tab_tune:
                   f"{(acc - base) * 100:+.0f} points vs default")
         m2.metric("Default settings (8-30 Hz, 0.5-2.5 s, 4 filters)", f"{base:.0%}")
         m3.metric("Beats coin flipping (p < 0.05) above", f"{chance_threshold(n_trials):.0%}")
+        st.caption(
+            "Careful: these scores are optimistic. If you try many settings and keep the "
+            "best one, part of the gain is luck, because the same trials both pick the "
+            "settings and score them. An honest test would choose settings on one set of "
+            "trials and measure accuracy on trials never used for choosing. The default "
+            "settings were fixed in advance, so their score is the fair one.")
 
         st.subheader("What CSP learned: where on the scalp each filter looks")
         st.caption(
@@ -353,30 +360,66 @@ with tab_trials:
 with tab_board:
     rows = leaderboard()
     st.markdown("Decoder accuracy for every volunteer with the default settings "
-                "(8-30 Hz, 0.5-2.5 s after the cue, 4 CSP filters, 5-fold cross-validation).")
-    threshold = chance_threshold(rows[0]["trials"])
+                "(8-30 Hz, 0.5-2.5 s after the cue, 4 CSP filters). Each bar is the mean "
+                f"of {N_SEEDS} different random 5-fold cross-validation splits; the whisker "
+                "shows the lowest and highest split, because with 45 trials one split "
+                "can be 10-15 points luckier or unluckier than another.")
+    n_board = min(r["trials"] for r in rows)
+    threshold = chance_threshold(n_board)
+    corrected = chance_threshold(n_board, n_tests=len(rows))
     fig = go.Figure()
-    for cond, color in (("Real movement", "#9ecae1"), ("Imagined movement", "#3182bd")):
+    for cond, color in (("Real movement", "#eb6834"), ("Imagined movement", "#2a78d6")):
         sub = [r for r in rows if r["condition"] == cond]
-        fig.add_trace(go.Bar(x=[r["subject"] for r in sub], y=[r["accuracy"] for r in sub],
-                             name=cond, marker_color=color,
-                             hovertemplate="%{x}: %{y:.0%}<extra>" + cond + "</extra>"))
+        acc = np.array([r["accuracy"] for r in sub])
+        fig.add_trace(go.Bar(
+            x=[r["subject"] for r in sub], y=acc, name=cond, marker_color=color,
+            error_y=dict(type="data", symmetric=False, color="#444", thickness=1,
+                         array=[r["high"] for r in sub] - acc,
+                         arrayminus=acc - [r["low"] for r in sub]),
+            customdata=[[r["low"], r["high"]] for r in sub],
+            hovertemplate="%{x}: %{y:.1%} (splits %{customdata[0]:.0%}-%{customdata[1]:.0%})"
+                          "<extra>" + cond + "</extra>"))
     fig.add_hline(y=0.5, line_dash="dot", line_color="gray",
                   annotation_text="coin flip (50%)", annotation_position="bottom right")
-    fig.add_hline(y=threshold, line_dash="dash", line_color="#d62728",
-                  annotation_text=f"better than chance (p<0.05): {threshold:.0%}",
+    fig.add_hline(y=threshold, line_dash="dash", line_color="#666",
+                  annotation_text=f"better than chance, p<0.05: {threshold:.1%}",
                   annotation_position="top right")
+    fig.add_hline(y=corrected, line_color="#222", line_width=1,
+                  annotation_text=f"still better after correcting for {len(rows)} tests: "
+                                  f"{corrected:.1%}",
+                  annotation_position="top left")
     fig.update_layout(barmode="group", height=440, yaxis=dict(tickformat=".0%", range=[0, 1]),
                       margin=dict(t=10), legend=dict(orientation="h", y=1.1))
     st.plotly_chart(fig, width="stretch")
 
+    def verdict(acc):
+        if acc >= corrected:
+            return f"yes, even after correction (>= {corrected:.1%})"
+        return f"yes (>= {threshold:.1%})" if acc >= threshold else "no"
+
     table = sorted(rows, key=lambda r: -r["accuracy"])
     st.dataframe([{"rank": k + 1, "subject": r["subject"], "task": r["condition"],
-                   "accuracy": f"{r['accuracy']:.0%}", "trials": r["trials"],
-                   "beats chance": "yes" if r["accuracy"] >= threshold else "no"}
+                   "accuracy": f"{r['accuracy']:.1%}",
+                   "range over splits": f"{r['low']:.0%}-{r['high']:.0%}",
+                   "trials": r["trials"], "beats chance": verdict(r["accuracy"])}
                   for k, r in enumerate(table)], hide_index=True, width="stretch")
     mean_real = np.mean([r["accuracy"] for r in rows if r["condition"] == "Real movement"])
     mean_imag = np.mean([r["accuracy"] for r in rows if r["condition"] == "Imagined movement"])
-    st.caption(f"Average: real movement {mean_real:.0%}, imagined movement {mean_imag:.0%}. "
-               "Some people's EEG is easy to decode and some isn't; this is a known "
-               "effect in BCI research (\"BCI inefficiency\"), not a bug.")
+    st.markdown(
+        f"**Average:** real movement {mean_real:.0%}, imagined movement {mean_imag:.0%}. "
+        "Neither average is reliably above 50%: the decoder works very well for a few "
+        "volunteers and not at all for others. Some people's EEG is easy to decode and "
+        "some isn't; BCI research calls this \"BCI inefficiency\".\n\n"
+        "**Why are some scores below 50%?** A decoder that has nothing real to learn "
+        "still scores around 50% ± 8% just by luck (we checked by shuffling the labels "
+        "200 times). Scores a bit below that range mean the decoder memorised noise: "
+        "with 64 electrodes and only ~36 training trials, it fits the training trials "
+        "almost perfectly (about 90%) but the pattern doesn't carry over to new ones, "
+        "and for some volunteers the brain signal drifts from one recording run to the "
+        "next.\n\n"
+        "**Why is real movement not easier?** Actually moving the hand weakens the "
+        "rhythm *more* than imagining it, but on both sides of the brain at once, so "
+        "there is less left-vs-right difference for the decoder to use.\n\n"
+        f"A note on the thresholds: they come from a binomial test on {n_board} trials. The "
+        "bars average several splits of the same trials, so treat the lines as a "
+        "guide rather than an exact test.")
