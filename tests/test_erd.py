@@ -163,3 +163,22 @@ def test_smooth_constant_stays_constant_at_edges():
 def test_smooth_window_of_one_is_identity():
     x = np.random.default_rng(2).normal(size=(2, 50))
     assert np.array_equal(smooth(x, 1), x)
+
+
+def test_causal_smooth_is_the_trailing_mean():
+    x = np.random.default_rng(0).standard_normal((2, 50))
+    y = smooth(x, 5, causal=True)
+    assert np.allclose(y[:, 10], x[:, 6:11].mean(axis=1))
+    assert np.allclose(y[:, 2], x[:, :3].mean(axis=1))   # fewer samples at the start
+
+
+def test_causal_erd_shows_nothing_before_the_cue():
+    # Centred smoothing smears the post-cue drop into the last 0.25 s before
+    # the cue; trailing smoothing must not.
+    trials = synthetic_trials(drop_to=0.5)
+    pre = (TIMES >= -0.25) & (TIMES < 0)
+    centred = erd_percent(trials, TIMES, smooth_samples=80)
+    causal = erd_percent(trials, TIMES, smooth_samples=80, causal=True)
+    assert centred[0, pre].min() < -20
+    assert np.abs(causal[0, pre]).max() < 10
+    assert task_window_mean(causal)[0] == pytest.approx(-75, abs=3)

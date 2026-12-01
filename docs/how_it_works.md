@@ -83,6 +83,11 @@ wobble lands outside the trial windows.
 - **Why smooth?** A squared 10 Hz wave ripples at 20 Hz. A 0.5 s moving average removes the ripple.
   At the edges, `smooth()` divides by the number of real samples the window covered, instead of
   averaging in zeros.
+- **Centred or trailing?** By default the 0.5 s window is centred on each moment, so the curve
+  starts dropping 0.25 s *before* the cue, and the end of the baseline picks up some of the
+  response. With `causal=True` each point averages only the 0.5 s *before* it: nothing leaks
+  backwards in time, at the cost of the curve lagging slightly. The app uses `causal=True`;
+  `scripts/plot_erd.py` (the figures below) uses the centred default.
 - **Why divide by the baseline?** Every person and electrode has a different overall power. As a
   percentage, −50% means "half the power of rest" for everyone.
 
@@ -148,28 +153,62 @@ app plots, and for good subjects they light up over C3/C4.
 - `chance_threshold`: the accuracy a coin-flipper reaches only 5% of the time (one-sided binomial
   test). It can be Bonferroni-corrected for several tests.
 
+**Calibrated confidence, `cross_val_proba`.** The LDA score looks like a log-odds, but the decoder
+overfits (64 channels, ~36 training trials), so turning the score straight into a probability is
+far too confident. Across all 900 trials, guesses that this would call "100% sure" were right only
+78% of the time. `fit_platt` fits `P(right) = 1 / (1 + exp(−(a·score + b)))` by logistic
+regression (Platt scaling) on scores from an *inner* cross-validation inside each training set,
+so the test trials are never used. Afterwards, guesses it calls 50-60% sure are right 54% of the
+time, 60-70% → 61%, 70-80% → 67%, 80-90% → 90% and 90%+ → 92%.
+
+**Honest self-tuning, `nested_cv`.** Picking the best slider settings by hand and reporting their
+accuracy is optimistic, because the same trials choose the settings and score them. `nested_cv`
+fixes this. For each outer test fold, an inner cross-validation on the *training* trials alone
+picks the best combination from `TUNING_GRID` (3 bands × 3 windows × 2/4/6 filters). Only then is
+a decoder with those settings scored on the outer fold. The result is the accuracy you could
+expect if you tuned the decoder for a new person. For S001 imagined it is 77.8%, against 71.1%
+for the default settings on the same folds. The chosen settings change from fold to fold, which
+shows how unstable "the best setting" is with 45 trials.
+
 ## 5. `eeg_bci/scalp.py`: scalp maps
 
 To draw the head from above, each electrode needs a 2D position. `electrode_xy` takes MNE's standard
 3D electrode positions and fits a sphere to them. It then "unrolls" the sphere like a map of the
-globe seen from above the North Pole: Cz in the middle, nose at the top, ears on radius 1.
-`interpolate` fills a smooth grid between the 64 electrodes (cubic, with nearest-neighbour
-filling the gaps just inside the outer ring). The app uses these maps for the CSP patterns and
-for the animated "brain movie" of ERD.
+globe seen from above the North Pole: Cz in the middle, nose at the top. "Up" is the axis of the
+10-20 ring (Fpz, T7, Oz, T8 and the electrodes between them), and the ring is scaled onto radius 1
+(the drawn head outline), as MNE and EEGLAB do. A head is longer front-to-back than a sphere, so
+the scaling is done per direction. C3, C4, Fz and Pz then land halfway out, and only T9, T10 and
+Iz, which sit below the ring, fall outside the outline. (The first version used a tilted
+sphere, which put 20 of the 64 electrodes outside the drawn head.) `interpolate` fills a smooth
+grid inside the head (cubic, with nearest-neighbour filling the gaps just inside the outer ring).
+It skips electrodes whose value is NaN, so a flat electrode is filled in from its neighbours
+instead of showing up as a fake "0% change". The app uses these maps for the CSP patterns and for
+the animated "brain movie" of ERD.
 
 ## 6. `app.py`: the interactive demo
 
 A Streamlit app with five tabs, all for the volunteer and task chosen in the sidebar:
 
+Every accuracy in the app is measured the same way as Section 7: the mean of 10 random 5-fold
+splits, plus train-on-two-runs, test-on-the-third. The game and the trial-by-trial view need one
+prediction per trial, so they use the first of those splits (seed 0). Only the open tab runs
+(`st.tabs(..., on_change="rerun")`), so the slow leaderboard doesn't delay the first page.
+
 - **Read my mind:** you and the decoder both guess the hand from one trial's mu power at C3 and C4.
-  The decoder's guess is from cross-validation, so it never trained on that trial.
-- **Tune the decoder:** sliders for the band, time window and number of CSP filters, plus the CSP
-  pattern maps. *These scores are optimistic:* if you try many settings and keep the best, part of
-  the gain is luck, because the same trials both choose the settings and score them. The default
-  settings were fixed in advance, so their score is the fair one.
-- **Brain movie:** an animated scalp map of ERD over time.
-- **Trial by trial:** the decoder's score for every trial.
-- **Leaderboard:** the results in Section 7, averaged over 10 cross-validation splits.
+  The decoder's guess is from cross-validation, so it never trained on that trial. After you guess,
+  it shows the decoder's *calibrated* probability. Trials are dealt from a shuffled deck, so none
+  repeats until all 45 have been shown. Neither the trial-by-trial tab nor the brain movie reveals
+  the answer before you guess.
+- **Tune the decoder:** sliders for the band, time window and number of CSP filters. They show
+  the 10-split accuracy and the new-run accuracy against the defaults, plus the CSP pattern maps.
+  *Slider scores are optimistic:* if you try many settings and keep the best, part of the gain is
+  luck. The **"Let the decoder tune itself, honestly"** section runs `nested_cv` and shows the
+  honest tuned accuracy, plus the settings chosen in each fold.
+- **Brain movie:** an animated scalp map of ERD over time (trailing smoothing, so nothing moves
+  before the cue).
+- **Trial by trial:** the decoder's score and calibrated P(right) for every trial.
+- **Leaderboard:** the results in Section 7. Bars are the 10-split mean, diamonds are the
+  new-run accuracy.
 
 ## 7. Results: decoding accuracy for every subject
 
@@ -262,22 +301,25 @@ usable signal for these subjects, not that the decoder is inverted.
 
 - The thresholds come from a binomial test on 45 trials. The cv mean averages several splits of
   the same 45 trials, so the lines are a guide rather than an exact test.
-- The default settings were chosen before looking at these results. Scores from the app's Tune
-  tab are optimistic for the reason in Section 6.
+- The default settings were chosen before looking at these results. Slider scores in the app's
+  Tune tab are optimistic for the reason in Section 6; its nested-CV section is not.
+- The band-pass filter runs forward and backward, so a little post-cue power (about one filter
+  length, ~0.1-0.2 s at 8 Hz) leaks into the end of the pre-cue baseline. That's fine offline;
+  a real-time BCI would need a causal filter.
 
 ## 8. `tests/`: proving the code is right
 
 You can't check ERD or CSP on real brains, because nobody knows the true answer. So the tests build
 **synthetic data where the answer is known by hand**. `.venv/bin/python -m pytest` runs all
-**38 tests** (about 2 s).
+**48 tests** (about 2 s).
 
 | File | Tests | What they check |
 |---|---|---|
-| `test_erd.py` | 18 | A 10 Hz sine whose amplitude halves at the cue gives **−75%** ERD, no change gives **0%**, and amplitude ×1.5 gives **+125%**. The baseline averages to exactly 0. Per-trial and pooled ERD agree, and pooled = the baseline-weighted mean of per-trial. Flat electrodes give NaN with a warning, but weak real ones don't. The 8-13 Hz filter keeps 10 Hz and removes 2 Hz and 40 Hz without distorting ERD. `smooth` is correct at the edges. |
-| `test_decoder.py` | 12 | On fake trials where channel 0 is loud for left and channel 1 for right, CSP's extreme filters land on exactly those channels, and the decoder scores > 90%. With shuffled labels it stays near chance. Folds keep the left/right mix. Covariances have trace 1. Cropping, the chance thresholds (64.4% and 73.3% for 45 trials), repeated CV and leave-one-run-out work. |
+| `test_erd.py` | 20 | A 10 Hz sine whose amplitude halves at the cue gives **−75%** ERD, no change gives **0%**, and amplitude ×1.5 gives **+125%**. The baseline averages to exactly 0. Per-trial and pooled ERD agree, and pooled = the baseline-weighted mean of per-trial. Flat electrodes give NaN with a warning, but weak real ones don't. The 8-13 Hz filter keeps 10 Hz and removes 2 Hz and 40 Hz without distorting ERD. `smooth` is correct at the edges. Trailing (`causal=True`) smoothing equals the mean of past samples, and unlike centred smoothing it shows no ERD before the cue. |
+| `test_decoder.py` | 18 | On fake trials where channel 0 is loud for left and channel 1 for right, CSP's extreme filters land on exactly those channels, and the decoder scores > 90%. With shuffled labels it stays near chance. Folds keep the left/right mix. Covariances have trace 1. Cropping, the chance thresholds (64.4% and 73.3% for 45 trials), repeated CV and leave-one-run-out work. Platt scaling recovers a known logistic curve and stays finite when classes separate perfectly. Calibrated probabilities are confident on easy data and close to 50/50 with shuffled labels (the old raw-score confidence fails this). Nested CV picks the band that carries the signal in every fold, and stays below the chance threshold when no setting has signal. |
 | `test_loading.py` | 4 | `cut_trials` gives the right shapes and labels, takes the right samples (cue at t = 0), and drops cues too close to either edge while keeping a window that exactly fits. |
 | `test_spatial.py` | 2 | Activity shared by all electrodes cancels in the Laplacian; activity only at C3 survives and does not leak into C4. |
-| `test_scalp.py` | 2 | The flat-head layout puts C3 left of C4, Fz in front of Pz and Cz in the middle. Interpolating a linear field gives that field back. |
+| `test_scalp.py` | 4 | The flat-head layout puts C3 left of C4, Fz in front of Pz and Cz in the middle. The 10-20 ring lands on radius 1, C3/C4/Fz/Pz land halfway out, and a channel's position doesn't depend on the other channels in the list. Interpolating a linear field gives that field back, also when one electrode is NaN. |
 
 **A bug the tests caught:** the first version of the ERD code gave −72% instead of −75%. The
 smoothing step averaged zeros in past the edges of the window, which made the baseline look

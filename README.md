@@ -9,19 +9,23 @@ eegmmidb, subjects S001–S010, runs 3/4/7/8/11/12). The EDF recordings are in
 *Can a computer tell which hand you're imagining moving, just from your brainwaves?*
 
 - **Read my mind**: guess left or right hand from one EEG trial, then see the
-  decoder's guess and the truth, with a running score of you vs the decoder.
+  decoder's guess, its calibrated confidence and the truth, with a running
+  score of you vs the decoder.
 - **Tune the decoder**: sliders for frequency band, time window and number of
-  CSP filters retrain the decoder live; shows the accuracy change and topomaps
-  of the CSP patterns.
+  CSP filters retrain the decoder live, with topomaps of the CSP patterns. A
+  nested cross-validation shows what self-tuning honestly gains.
 - **Brain movie**: animated scalp map of mu/beta power over time for one trial
   or the average of one hand's trials.
 - **Trial by trial**: the decoder's score for every trial, true vs predicted.
 - **Leaderboard**: decoder accuracy for all 10 subjects, real vs imagined,
-  averaged over 10 cross-validation splits.
+  averaged over 10 cross-validation splits, plus accuracy on a held-out run.
 
 The decoder (`eeg_bci/decoder.py`) is Common Spatial Patterns + log band power
-+ linear discriminant analysis, written in NumPy. Accuracy is always 5-fold
-cross-validated, so no trial is predicted by a model that trained on it.
++ linear discriminant analysis, written in NumPy. Every accuracy is measured on
+trials the decoder never trained on, the same way in every tab: the mean of 10
+random 5-fold splits, plus train-on-two-runs, test-on-the-third. Its
+confidence is Platt-calibrated inside the training data, so when it says 70%,
+it is right about 70% of the time.
 
 ## Results
 
@@ -68,7 +72,7 @@ explains the full pipeline and these results in detail.
 
 ## Tests
 
-`.venv/bin/python -m pytest` runs 38 tests on synthetic data with known answers
+`.venv/bin/python -m pytest` runs 48 tests on synthetic data with known answers
 (about 2 s).
 
 ## Run the app locally

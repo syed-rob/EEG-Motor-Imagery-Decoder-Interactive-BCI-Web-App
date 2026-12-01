@@ -213,6 +213,103 @@ def leave_one_run_out(per_run, n_filters=DEFAULT_N_FILTERS):
     return np.array(accs)
 
 
+# --------------------------------------------------------- calibration -----
+
+def fit_platt(scores, labels, n_iter=50):
+    """Turn decoder scores into probabilities: P(right) = 1 / (1 + exp(-(a*s + b))).
+
+    The raw LDA score is not a trustworthy log-odds here: with 64 channels and
+    ~36 training trials the decoder overfits, so its scores are far too
+    confident. Platt scaling fits a and b by logistic regression (Newton's
+    method) on scores the decoder produced for trials it did *not* train on.
+    The targets are pulled slightly off 0/1 (Platt, 1999), so a perfectly
+    separable set still gives finite a and b.
+    """
+    y = (np.asarray(labels) == "right").astype(float)
+    n1, n0 = y.sum(), len(y) - y.sum()
+    t = np.where(y == 1, (n1 + 1) / (n1 + 2), 1 / (n0 + 2))
+    x = np.c_[scores, np.ones(len(scores))]
+    ab = np.zeros(2)
+    for _ in range(n_iter):
+        p = 1 / (1 + np.exp(-x @ ab))
+        grad = x.T @ (p - t)
+        hess = x.T @ (x * (p * (1 - p))[:, None]) + 1e-6 * np.eye(2)
+        step = np.linalg.solve(hess, grad)
+        ab -= step
+        if np.abs(step).max() < 1e-8:
+            break
+    return ab
+
+
+def cross_val_proba(trials, labels, n_filters=DEFAULT_N_FILTERS, k=5, seed=0, inner_k=5):
+    """Calibrated out-of-fold P(right hand) for every trial.
+
+    Uses the same outer folds as cross_val_predict(seed=seed), so the scores
+    match. Inside each training set, an inner cross-validation produces scores
+    for trials the inner decoder did not see; Platt scaling is fitted on those
+    and then applied to the outer test trials. The test trials are never used
+    to fit the decoder or the calibration.
+    """
+    labels = np.asarray(labels)
+    fold_of = stratified_folds(labels, k, seed)
+    proba = np.empty(len(labels))
+    for f in range(k):
+        test = fold_of == f
+        _, inner_scores = cross_val_predict(trials[~test], labels[~test], n_filters,
+                                            inner_k, seed)
+        a, b = fit_platt(inner_scores, labels[~test])
+        model = fit_decoder(trials[~test], labels[~test], n_filters)
+        proba[test] = 1 / (1 + np.exp(-(a * decision_scores(model, trials[test]) + b)))
+    return proba
+
+
+# ------------------------------------------------------------ nested CV -----
+
+TUNING_GRID = {
+    "band": [(8.0, 30.0), (8.0, 13.0), (13.0, 30.0)],
+    "window": [(0.5, 2.5), (1.0, 3.0), (0.5, 3.5)],
+    "n_filters": [4, 2, 6],
+}  # defaults first, so ties go to the default settings
+
+
+def nested_cv(trials_by_band, labels, times, grid=TUNING_GRID, k=5, inner_k=4, seed=0):
+    """Honest accuracy for a decoder that tunes its own settings.
+
+    trials_by_band maps each band in grid["band"] to (uncropped) band-passed
+    trials. For every outer fold, an inner cross-validation on the training
+    trials alone picks the best band, window and number of CSP filters; a
+    decoder with those settings is then fitted on all training trials and
+    tested on the outer fold. The outer fold never influences the choice, so
+    unlike picking the best slider setting by hand, the accuracy is not
+    inflated by trying many settings.
+
+    Returns (accuracy, predictions, chosen) where chosen lists the settings
+    picked in each outer fold.
+    """
+    labels = np.asarray(labels)
+    fold_of = stratified_folds(labels, k, seed)
+    preds = np.empty(len(labels), dtype=object)
+    chosen = []
+    combos = [(b, w, n) for b in grid["band"] for w in grid["window"] for n in grid["n_filters"]]
+    for f in range(k):
+        test = fold_of == f
+        best, best_acc = None, -1.0
+        for band, window, n_filters in combos:
+            x = crop(trials_by_band[band][~test], times, window)
+            p, _ = cross_val_predict(x, labels[~test], n_filters, inner_k, seed)
+            acc = accuracy(p, labels[~test])
+            if acc > best_acc:
+                best, best_acc = (band, window, n_filters), acc
+        band, window, n_filters = best
+        model = fit_decoder(crop(trials_by_band[band][~test], times, window),
+                            labels[~test], n_filters)
+        preds[test] = predict(model, crop(trials_by_band[band][test], times, window))
+        chosen.append({"band": band, "window": window, "n_filters": n_filters,
+                       "inner_accuracy": best_acc})
+    preds = preds.astype(str)
+    return accuracy(preds, labels), preds, chosen
+
+
 def chance_threshold(n, alpha=0.05, n_tests=1):
     """Lowest accuracy on n trials that a coin-flipper reaches with probability
     at most alpha / n_tests (one-sided binomial test, Bonferroni-corrected

@@ -110,3 +110,63 @@ def test_leave_one_run_out_tests_each_run_once():
     accs = leave_one_run_out(runs, n_filters=2)
     assert accs.shape == (3,)
     assert (accs > 0.9).all()
+
+
+# ------------------------------------------------- calibration and nested CV
+
+from eeg_bci.decoder import cross_val_proba, fit_platt, nested_cv  # noqa: E402
+
+
+def test_platt_recovers_a_known_logistic_curve():
+    rng = np.random.default_rng(0)
+    s = rng.normal(0, 3, 4000)
+    p_true = 1 / (1 + np.exp(-(0.5 * s - 0.3)))
+    labels = np.where(rng.random(4000) < p_true, "right", "left")
+    a, b = fit_platt(s, labels)
+    assert a == pytest.approx(0.5, abs=0.05)
+    assert b == pytest.approx(-0.3, abs=0.1)
+
+
+def test_platt_stays_finite_when_scores_separate_perfectly():
+    a, b = fit_platt(np.array([-3.0, -2, -1, 1, 2, 3]), np.array(["left"] * 3 + ["right"] * 3))
+    assert np.isfinite(a) and np.isfinite(b) and a > 0
+
+
+def test_calibrated_proba_is_confident_on_easy_classes():
+    trials, labels = synthetic()
+    p = cross_val_proba(trials, labels, n_filters=2)
+    assert ((p > 0.5) == (labels == "right")).mean() > 0.9
+    assert np.all((p > 0) & (p < 1))
+
+
+def test_calibrated_proba_is_humble_with_shuffled_labels():
+    # No real signal: a calibrated decoder should say "about 50/50", unlike
+    # the raw LDA score, which is confidently wrong when it overfits.
+    trials, labels = synthetic(n_per_class=25, n_channels=20, n_times=60)
+    shuffled = np.random.default_rng(3).permutation(labels)
+    p = cross_val_proba(trials, shuffled, n_filters=4)
+    assert np.mean(np.abs(p - 0.5)) < 0.15
+
+
+def _two_band_data(seed=0):
+    """Band 'A' carries the left/right signal; band 'B' is pure noise."""
+    good, labels = synthetic(n_per_class=20, seed=seed)
+    noise = np.random.default_rng(seed + 1).standard_normal(good.shape)
+    times = np.arange(good.shape[-1]) / 100.0
+    return {"A": good, "B": noise}, labels, times
+
+
+def test_nested_cv_picks_the_informative_band_without_seeing_test_trials():
+    by_band, labels, times = _two_band_data()
+    grid = {"band": ["B", "A"], "window": [(0.0, 2.0)], "n_filters": [2]}
+    acc, preds, chosen = nested_cv(by_band, labels, times, grid=grid)
+    assert [c["band"] for c in chosen] == ["A"] * 5
+    assert acc > 0.9 and len(preds) == len(labels)
+
+
+def test_nested_cv_is_near_chance_when_no_setting_has_signal():
+    by_band, labels, times = _two_band_data()
+    shuffled = np.random.default_rng(7).permutation(labels)
+    grid = {"band": ["A", "B"], "window": [(0.0, 1.0), (1.0, 2.0)], "n_filters": [2, 4]}
+    acc, _, _ = nested_cv(by_band, shuffled, times, grid=grid)
+    assert acc < chance_threshold(len(labels))

@@ -35,14 +35,26 @@ def band_power(trials):
     return trials ** 2
 
 
-def smooth(x, n_samples):
+def smooth(x, n_samples, causal=False):
     """Moving average along the last axis, so the ERD curve is readable.
 
     Squared oscillations ripple at twice the rhythm's frequency; averaging
     over a short window (e.g. 0.5 s) leaves the slow change in power.
+
+    By default the window is centred on each sample, so a drop in power
+    starts to show n_samples/2 *before* it happens (e.g. 0.25 s before the
+    cue). With causal=True each sample is the mean of itself and the
+    n_samples - 1 before it: nothing after a moment leaks into it, at the
+    cost of the curve lagging by about n_samples/2.
     """
     if n_samples <= 1:
         return x
+    if causal:
+        csum = np.cumsum(x, axis=-1)
+        total = csum.copy()
+        total[..., n_samples:] -= csum[..., :-n_samples]
+        count = np.minimum(np.arange(1, x.shape[-1] + 1), n_samples)
+        return total / count
     kernel = np.ones(n_samples)
     total = np.apply_along_axis(np.convolve, -1, x, kernel, mode="same")
     # Near the edges the window hangs off the data; divide by how many real
@@ -52,7 +64,7 @@ def smooth(x, n_samples):
 
 
 def erd_percent(filtered_trials, times, baseline=(-1.0, 0.0), smooth_samples=1,
-                per_trial=False, min_baseline_power=1e-6):
+                per_trial=False, min_baseline_power=1e-6, causal=False):
     """ERD% for every channel and time point.
 
     Parameters
@@ -69,6 +81,8 @@ def erd_percent(filtered_trials, times, baseline=(-1.0, 0.0), smooth_samples=1,
         for this project) at or below which a channel counts as flat. Its ERD
         is returned as NaN with a RuntimeWarning. Real mu baselines here are
         about 0.3-30 µV², so the default only catches dead electrodes.
+    causal : smooth with a trailing window (see smooth), so the pre-cue
+        baseline contains no post-cue power and no ERD appears before the cue.
 
     Returns
     -------
@@ -82,7 +96,7 @@ def erd_percent(filtered_trials, times, baseline=(-1.0, 0.0), smooth_samples=1,
     power = band_power(filtered_trials)          # (trials, channels, times)
     if not per_trial:
         power = power.mean(axis=0)               # (channels, times)
-    power = smooth(power, smooth_samples)
+    power = smooth(power, smooth_samples, causal=causal)
 
     in_baseline = (times >= baseline[0]) & (times < baseline[1])
     ref = power[..., in_baseline].mean(axis=-1, keepdims=True)  # (..., channels, 1)
