@@ -87,7 +87,10 @@ wobble lands outside the trial windows.
   starts dropping 0.25 s *before* the cue, and the end of the baseline picks up some of the
   response. With `causal=True` each point averages only the 0.5 s *before* it: nothing leaks
   backwards in time, at the cost of the curve lagging slightly. The app uses `causal=True`;
-  `scripts/plot_erd.py` (the figures below) uses the centred default.
+  `scripts/plot_erd.py` (the figures below) uses the centred default. Because a trailing window
+  needs history, the app cuts its trials from −1.5 s and shows them from −1 s. Otherwise the first
+  points would average only a few samples and the curve would jump at −1 s. The baseline then
+  effectively draws on −1.5 to 0 s, all of it rest (every cue comes after at least 4.1 s of rest).
 - **Why divide by the baseline?** Every person and electrode has a different overall power. As a
   percentage, −50% means "half the power of rest" for everyone.
 

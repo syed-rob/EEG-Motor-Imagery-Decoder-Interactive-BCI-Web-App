@@ -37,6 +37,12 @@ CONDITIONS = {"Imagined movement": IMAGINED_RUNS, "Real movement": REAL_RUNS}
 SUBJECTS = sorted({int(p.name[1:4]) for p in DATA_DIR.glob("S*R*.edf")})
 COLORS = {"left": "#1f77b4", "right": "#d62728"}
 SMOOTH_S = 0.5   # ERD smoothing window, seconds (trailing, so nothing leaks before the cue)
+# Trials are cut SMOOTH_S earlier than the -1 s baseline start, so the trailing
+# window already has a full 0.5 s of history at -1 s. Without this, the first
+# points average only a few samples and the curve jumps at -1 s. The decoder
+# crops its own window after the cue, so it is unaffected.
+SHOW_FROM = -1.0
+TMIN = SHOW_FROM - SMOOTH_S
 
 
 def band_text(band):
@@ -56,7 +62,7 @@ def trials_for(subject, condition, band):
     Returns (trials, labels, times, channels, fs, run_of), where run_of says
     which recording run (0, 1, 2) each trial came from.
     """
-    per_run, times, channels, fs = load_runs(subject, CONDITIONS[condition], band)
+    per_run, times, channels, fs = load_runs(subject, CONDITIONS[condition], band, tmin=TMIN)
     trials = np.concatenate([t for t, _ in per_run])
     labels = np.concatenate([l for _, l in per_run])
     run_of = np.concatenate([np.full(len(l), r) for r, (_, l) in enumerate(per_run)])
@@ -133,8 +139,11 @@ def trial_erd(subject, condition, band, which):
     trials, labels, times, _, fs, _ = trials_for(subject, condition, band)
     kw = dict(smooth_samples=int(SMOOTH_S * fs), causal=True)
     if isinstance(which, str):
-        return erd_percent(trials[labels == which], times, **kw), times
-    return erd_percent(trials[[which]], times, per_trial=True, **kw)[0], times
+        erd = erd_percent(trials[labels == which], times, **kw)
+    else:
+        erd = erd_percent(trials[[which]], times, per_trial=True, **kw)[0]
+    shown = times >= SHOW_FROM          # drop the padding used only to warm up smoothing
+    return erd[:, shown], times[shown]
 
 
 # ---------------------------------------------------------------- figures --
@@ -165,6 +174,8 @@ def single_trial_figure(subject, condition, index):
     local = laplacian(trials[index], channels)          # (2, n_times): C3, C4
     erd = erd_percent(local[None], times, smooth_samples=int(SMOOTH_S * fs),
                       per_trial=True, causal=True)[0]
+    shown = times >= SHOW_FROM          # drop the padding used only to warm up smoothing
+    erd, times = erd[:, shown], times[shown]
     fig, ax = plt.subplots(figsize=(8, 3))
     ax.plot(times, erd[0], lw=2.5, color="#6a3d9a", label="C3 (left brain: controls RIGHT hand)")
     ax.plot(times, erd[1], lw=2.5, color="#ff7f00", label="C4 (right brain: controls LEFT hand)")
