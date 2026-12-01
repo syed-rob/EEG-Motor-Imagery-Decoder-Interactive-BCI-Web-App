@@ -270,8 +270,9 @@ if tab_game.open:
                 "0.5-2.5 s window. Single trials are noisy, so even the decoder gets "
                 "some wrong!\n\n"
                 f"Each point on the curves is the average power over the {SMOOTH_S:g} s "
-                "*before* it, so the curves never react before the cue; they lag a little "
-                "behind the brain instead.")
+                "*before* it, so smoothing can't make the response appear before the cue; "
+                "the curves lag a little behind the brain instead. Single trials still "
+                "wobble before the cue: that's normal resting noise.")
 
         if state.guess is None:
             b1, b2, _ = st.columns([1, 1, 3])
@@ -348,8 +349,8 @@ if tab_tune.open:
                 "filter counts, but picks the winner using **only its training trials** "
                 "(a cross-validation inside the cross-validation, called *nested* "
                 "cross-validation). Then it is scored on test trials that played no part "
-                "in choosing. This is the accuracy you could expect if you tuned the "
-                "decoder for a new session.")
+                "in choosing. This is the accuracy you could expect from tuning the decoder "
+                "on this volunteer's trials and then using it on new ones.")
             if st.toggle("Run it (about 5 s per volunteer)", key="run_nested"):
                 tuned_acc, chosen = self_tuned(subject, condition)
                 base_acc = accuracy(default_preds, labels)
@@ -446,8 +447,9 @@ if tab_movie.open:
         st.plotly_chart(fig, width="stretch")
         st.caption("Blue = the rhythm got weaker than before the cue (that brain area got busy). "
                    "Red = stronger. Press Play and watch the hand areas around C3 and C4. "
-                   f"Each frame averages the {SMOOTH_S:g} s before it, so nothing changes "
-                   "before the cue.")
+                   f"Each frame averages the {SMOOTH_S:g} s before it, so smoothing can't "
+                   "make the response appear before the cue (single trials still wobble "
+                   "at rest).")
 
 # ---- Trial by trial -------------------------------------------------------
 if tab_trials.open:

@@ -20,8 +20,8 @@ EDF file ─► loading.py ─► erd.bandpass ─┤                           
 
 The data are from the PhysioNet EEG Motor Movement/Imagery dataset: 10 volunteers (S001-S010),
 64 electrodes at 160 samples per second. Runs 3, 7 and 11 are **real** movement (opening and closing
-the left or right fist). Runs 4, 8 and 12 are **imagined** movement. Each run has about 15 cues,
-so each volunteer has **45 trials per task, about 22 per hand**.
+the left or right fist). Runs 4, 8 and 12 are **imagined** movement. Each run has 15 cues, so
+each volunteer has **45 trials per task, about 22 per hand**.
 
 ---
 
@@ -101,7 +101,7 @@ divide by. Its ERD is set to NaN with a warning instead of producing a meaningle
 ### ERD results (`scripts/plot_erd.py`)
 
 `scripts/plot_erd.py 2 mu` runs Steps 1-3 for one subject and saves `figures/erd_S002_mu.png`.
-Mean ERD 0.5-2.5 s after the cue, Laplacian-filtered:
+Mean mu ERD 0.5-2.5 s after the cue for **S002**, Laplacian-filtered:
 
 ```
 Real movement      left  hand:  C3 -68.3%  C4 -78.3%
@@ -113,10 +113,13 @@ Imagined movement  right hand:  C3 -61.0%  C4 -22.7%
 - **Imagined movement is cleanly one-sided.** Imagining the left hand drops power about twice as
   much at C4 as at C3, and the right hand does the reverse: the opposite-side ERD the science
   predicts.
-- **Real movement is stronger but on both sides** (70-80% at C3 and C4 alike). Moving a hand also
+- **Real movement is stronger but on both sides** (67-78% at C3 and C4 alike). Moving a hand also
   involves the other hemisphere (bracing, balance, attention). The bigger ERD fits the proposal's
   prediction, but the missing left/right difference matters for decoding (see Section 7).
-- **People differ.** S001 is one-sided only for the right hand; S003 barely shows any ERD.
+- **People differ.** S001's imagined ERD is stronger at C3 for *both* hands, so only its
+  right-hand trials show the expected side. S003 barely shows any ERD (within about ±7%).
+- **Without the Laplacian, S002's imagined pattern disappears.** On the raw C3/C4 electrodes,
+  left-hand imagery drops more at C3 (−28%) than at C4 (−11%), the wrong side.
 
 In the figure, blue is left-hand trials and red is right-hand trials. Solid lines are C3, dashed
 lines are C4, and the dotted vertical line is the cue. Below zero means the rhythm weakened.
@@ -169,7 +172,8 @@ accuracy is optimistic, because the same trials choose the settings and score th
 fixes this. For each outer test fold, an inner cross-validation on the *training* trials alone
 picks the best combination from `TUNING_GRID` (3 bands × 3 windows × 2/4/6 filters). Only then is
 a decoder with those settings scored on the outer fold. The result is the accuracy you could
-expect if you tuned the decoder for a new person. For S001 imagined it is 77.8%, against 71.1%
+expect from tuning the decoder on a volunteer's own training trials and then using it on new
+trials from the same volunteer. For S001 imagined it is 77.8%, against 71.1%
 for the default settings on the same folds. The chosen settings change from fold to fold, which
 shows how unstable "the best setting" is with 45 trials.
 
@@ -179,9 +183,10 @@ To draw the head from above, each electrode needs a 2D position. `electrode_xy` 
 3D electrode positions and fits a sphere to them. It then "unrolls" the sphere like a map of the
 globe seen from above the North Pole: Cz in the middle, nose at the top. "Up" is the axis of the
 10-20 ring (Fpz, T7, Oz, T8 and the electrodes between them), and the ring is scaled onto radius 1
-(the drawn head outline), as MNE and EEGLAB do. A head is longer front-to-back than a sphere, so
-the scaling is done per direction. C3, C4, Fz and Pz then land halfway out, and only T9, T10 and
-Iz, which sit below the ring, fall outside the outline. (The first version used a tilted
+(the drawn head outline). That is EEGLAB's convention, which MNE offers as `sphere="eeglab"`. A
+head is longer front-to-back than a sphere, so the scaling is done per direction. C3, C4, Fz and
+Pz then land about halfway out, and only T9, T10 and Iz, which sit below the ring, fall clearly
+outside the outline. (The first version used a tilted
 sphere, which put 20 of the 64 electrodes outside the drawn head.) `interpolate` fills a smooth
 grid inside the head (cubic, with nearest-neighbour filling the gaps just inside the outer ring).
 It skips electrodes whose value is NaN, so a flat electrode is filled in from its neighbours
@@ -190,25 +195,27 @@ the animated "brain movie" of ERD.
 
 ## 6. `app.py`: the interactive demo
 
-A Streamlit app with five tabs, all for the volunteer and task chosen in the sidebar:
-
 Every accuracy in the app is measured the same way as Section 7: the mean of 10 random 5-fold
 splits, plus train-on-two-runs, test-on-the-third. The game and the trial-by-trial view need one
 prediction per trial, so they use the first of those splits (seed 0). Only the open tab runs
 (`st.tabs(..., on_change="rerun")`), so the slow leaderboard doesn't delay the first page.
 
-- **Read my mind:** you and the decoder both guess the hand from one trial's mu power at C3 and C4.
-  The decoder's guess is from cross-validation, so it never trained on that trial. After you guess,
-  it shows the decoder's *calibrated* probability. Trials are dealt from a shuffled deck, so none
-  repeats until all 45 have been shown. Neither the trial-by-trial tab nor the brain movie reveals
-  the answer before you guess.
+The app has five tabs, all for the volunteer and task chosen in the sidebar:
+
+- **Read my mind:** you guess the hand from one trial's mu power at C3 and C4 (Laplacian, as in
+  Section 3). The decoder guesses from the same trial in its own way: CSP on all 64 electrodes at
+  8-30 Hz (Section 4). Its guess is from cross-validation, so it never trained on that trial.
+  After you guess, it shows the decoder's *calibrated* probability. Trials are dealt from a
+  shuffled deck, so none repeats until all 45 have been shown. The brain movie hides the game
+  trial's hand until you guess, and the trial-by-trial tab doesn't open on it. That tab's chart
+  still colours every trial by its true hand, though, so don't look there mid-game.
 - **Tune the decoder:** sliders for the band, time window and number of CSP filters. They show
   the 10-split accuracy and the new-run accuracy against the defaults, plus the CSP pattern maps.
   *Slider scores are optimistic:* if you try many settings and keep the best, part of the gain is
   luck. The **"Let the decoder tune itself, honestly"** section runs `nested_cv` and shows the
   honest tuned accuracy, plus the settings chosen in each fold.
-- **Brain movie:** an animated scalp map of ERD over time (trailing smoothing, so nothing moves
-  before the cue).
+- **Brain movie:** an animated scalp map of ERD over time. Trailing smoothing means the response
+  can't be pulled earlier than the cue, though single trials still wobble before it.
 - **Trial by trial:** the decoder's score and calibrated P(right) for every trial.
 - **Leaderboard:** the results in Section 7. Bars are the 10-split mean, diamonds are the
   new-run accuracy.
@@ -271,14 +278,20 @@ filters. Chance is 50%.
 ### Real movement was *not* easier to decode, against the proposal
 
 The proposal predicted that real movement would give a stronger signal than imagined movement.
-For the ERD itself that is true: real movement weakens the rhythm by 70-80% versus 25-60% for
-imagery (Section 3). For *decoding left vs right*, it is the other way round: real 55.3% vs imagined
-61.7% on average (the difference is not significant, paired Wilcoxon p = 0.32).
+For the ERD itself that is true. For S002, real movement weakens the rhythm by 67-78% versus
+23-61% for imagery (Section 3). Across all 10 volunteers, mu at the Laplacian C3/C4 drops by about
+24% on average for real movement versus 12% for imagery. For *decoding left vs right*, it is the
+other way round: real 55.3% vs imagined 61.7% on average (the difference is not significant,
+paired Wilcoxon p = 0.32).
 
 The reason is in the ERD numbers. Real movement weakens the rhythm **on both sides of the brain
-at once**, at C3 and C4 alike. The decoder needs a *difference* between left- and right-hand trials,
-and a strong but symmetric drop gives it very little. Imagined movement gives a weaker but
-**one-sided** drop, which is exactly what CSP picks up. Real movement probably also adds muscle
+at once**. Averaged over the 10 volunteers, the drop on the side opposite the hand is only about
+1.5 points bigger than on the same side for real movement, against about 13 points for imagery.
+The decoder needs a *difference* between left- and right-hand trials, and a strong but symmetric
+drop gives it very little. Imagined movement gives a weaker but **one-sided** drop, which is
+exactly what CSP picks up. Volunteers vary a lot. The two real-movement results that decode well,
+S007 (86.2%) and S010 (75.6%), both have a one-sided real-movement ERD. But S005 and S006 do too
+and still decode at chance, so a one-sided drop at C3/C4 is needed but not enough. Real movement probably also adds muscle
 and movement artifacts that look similar for either hand (not tested here).
 
 ### Why are some scores *below* 50%?
@@ -306,8 +319,8 @@ usable signal for these subjects, not that the decoder is inverted.
   the same 45 trials, so the lines are a guide rather than an exact test.
 - The default settings were chosen before looking at these results. Slider scores in the app's
   Tune tab are optimistic for the reason in Section 6; its nested-CV section is not.
-- The band-pass filter runs forward and backward, so a little post-cue power (about one filter
-  length, ~0.1-0.2 s at 8 Hz) leaks into the end of the pre-cue baseline. That's fine offline;
+- The band-pass filter runs forward and backward, so a little post-cue power leaks into the end
+  of the pre-cue baseline (for the 8-13 Hz filter, 90% of the smearing is within ±0.1 s). That's fine offline;
   a real-time BCI would need a causal filter.
 
 ## 8. `tests/`: proving the code is right
