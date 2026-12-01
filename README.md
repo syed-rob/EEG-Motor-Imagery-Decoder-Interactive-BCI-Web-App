@@ -69,7 +69,9 @@ the "BCI inefficiency" reported in the literature.
   channels and ~36 training trials when there is no real signal.
 
 Reproduce with `.venv/bin/python scripts/decode_all.py` (about 10 s). It also writes
-`figures/decoding_results.csv`. [`docs/how_it_works.md`](docs/how_it_works.md)
+`figures/decoding_results.csv`. `scripts/channel_check.py` (about 15 s) checks that the
+well-decoded subjects decode just as well from the 21 motor-strip electrodes alone (e.g. S002
+imagined 92.2%), so the decoder doesn't depend on visual signals from the back of the head. [`docs/how_it_works.md`](docs/how_it_works.md)
 explains the full pipeline and these results in detail.
 
 ## Tests

@@ -374,8 +374,12 @@ if tab_tune.open:
             st.caption(
                 "Each map is a CSP pattern: how one learned source shows up across the 64 "
                 "electrodes. The first half are strongest in right-hand trials, the second "
-                "half in left-hand trials. Good subjects show hot spots over C3/C4 (the hand "
-                "areas). The sign is arbitrary: red and blue only show opposite polarity.")
+                "half in left-hand trials. Look for hot spots over C3/C4 (the hand areas). "
+                "Some maps peak at the back of the head instead (S002's first two do): the "
+                "target appears on the left or right of the screen, which can shift the "
+                "visual alpha rhythm there. For the well-decoded volunteers, using only the "
+                "motor-strip electrodes works just as well, so the decoder doesn't depend on "
+                "it. The sign is arbitrary: red and blue only show opposite polarity.")
             patterns, evals = csp_patterns(subject, condition, band, window, n_filters)
             xy = scalp_xy(tuple(channels))
             cols = st.columns(len(patterns))

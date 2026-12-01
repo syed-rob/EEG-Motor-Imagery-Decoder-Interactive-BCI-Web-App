@@ -149,7 +149,9 @@ learns which weighted mix of all 64 electrodes separates left from right best.
 
 **Patterns vs filters.** A filter says how to *combine* electrodes. A *pattern* (a row of the
 inverse of the filter matrix) says how that source *looks* on the scalp. Patterns are what the
-app plots, and for good subjects they light up over C3/C4.
+app plots. Not all of them sit over C3/C4: for S002, pattern #4 peaks at CP3/CP1/C3 (left motor
+cortex), but #1 and #2 peak at O2/PO4/POz, at the back of the head. Section 7 checks what that
+means.
 
 **Evaluation helpers** (added for the results in Section 7):
 - `repeated_cv_accuracy`: runs the 5-fold cross-validation with 10 different random splits. With
@@ -215,7 +217,12 @@ The app has five tabs, all for the volunteer and task chosen in the sidebar:
   luck. The **"Let the decoder tune itself, honestly"** section runs `nested_cv` and shows the
   honest tuned accuracy, plus the settings chosen in each fold.
 - **Brain movie:** an animated scalp map of ERD over time. Trailing smoothing means the response
-  can't be pulled earlier than the cue, though single trials still wobble before it.
+  can't be pulled earlier than the cue, though single trials still wobble before it. The map uses
+  the raw electrodes, with no Laplacian. The mu drop spreads over much of the head, so in **mu**
+  the left/right pattern at C3/C4 doesn't show for any of the 10 volunteers. In **beta** it does,
+  most clearly for S002 imagined (right hand: C3 −25% vs C4 −8%; left hand: C4 −17% vs C3 −8%)
+  and S007 real. This is the reason the game's plot uses the Laplacian and the decoder uses CSP:
+  spatial filtering is what pulls the hand signal out.
 - **Trial by trial:** the decoder's score and calibrated P(right) for every trial.
 - **Leaderboard:** the results in Section 7. Bars are the 10-split mean, diamonds are the
   new-run accuracy.
@@ -312,6 +319,34 @@ first. Two checks say it isn't:
 
 Out of 20 results, a few low ones are expected by chance. They are evidence that there is no
 usable signal for these subjects, not that the decoder is inverted.
+
+### Is the decoder reading the motor cortex? (`scripts/channel_check.py`)
+
+In this dataset the target appears on the **left or right of a screen**. Shifting attention to
+one side changes the 8-13 Hz *alpha* rhythm over the visual cortex at the back of the head, and
+CSP could learn that instead of motor imagery. S002's strongest CSP patterns do peak there
+(Section 4). The script reruns the default decoder on three electrode sets (mean of 10 splits,
+about 15 s):
+
+| | All 64 | Motor strip (21 FC/C/CP) | Back of head (18 P/PO/O/Iz) |
+|---|---|---|---|
+| S002 imagined | 90.0% | **92.2%** | 74.0% |
+| S007 imagined | 96.0% | **92.4%** | 81.3% |
+| S007 real | 86.2% | **88.9%** | 61.3% |
+| S010 real | 75.6% | **80.7%** | 59.8% |
+| Mean, imagined | 61.7% | 61.8% | 59.9% |
+| Mean, real | 55.3% | 60.5% | 58.6% |
+
+- **The motor strip alone is enough.** For every well-decoded result it does as well as all 64
+  electrodes (88-92%), so the decoder doesn't *need* anything from the back of the head.
+- **But the back of the head isn't empty.** On its own it still reaches 74% for S002 and 81% for
+  S007 imagined. Some left/right information is there, possibly from visual attention to the
+  side of the screen, or from parietal activity near the motor areas. This experiment can't
+  separate the two: the cue is always on the same side as the hand.
+- **Fewer electrodes might help real movement** (55.3% → 60.5% on average), plausibly because
+  the decoder has less room to overfit. With 10 subjects the difference is not significant
+  (paired Wilcoxon p = 0.13), so it's a hint to test, not a result. For imagined movement it
+  makes no difference (p = 1.0).
 
 ### Caveats
 
