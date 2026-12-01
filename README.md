@@ -1,3 +1,5 @@
+**Live app: https://mind-to-motion.streamlit.app**
+
 # 02-120-Project-EEG-
 
 EEG motor-imagery analysis and brain-computer interface demo (PhysioNet
