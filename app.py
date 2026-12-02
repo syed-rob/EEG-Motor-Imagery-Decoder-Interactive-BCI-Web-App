@@ -36,6 +36,7 @@ st.set_page_config(page_title="Read my mind: EEG BCI demo", layout="wide")
 CONDITIONS = {"Imagined movement": IMAGINED_RUNS, "Real movement": REAL_RUNS}
 SUBJECTS = sorted({int(p.name[1:4]) for p in DATA_DIR.glob("S*R*.edf")})
 COLORS = {"left": "#1f77b4", "right": "#d62728"}
+DEMO_VIDEO_URL = "https://drive.google.com/file/d/1_Qv8pWM68hWXbjnEzBD7cZB0Te9YCfo2/view?usp=sharing"
 SMOOTH_S = 0.5   # ERD smoothing window, seconds (trailing, so nothing leaks before the cue)
 # Trials are cut SMOOTH_S earlier than the -1 s baseline start, so the trailing
 # window already has a full 0.5 s of history at -1 s. Without this, the first
@@ -205,6 +206,7 @@ st.markdown(
 )
 
 with st.sidebar:
+    st.markdown(f"🎬 **[Watch the demo video (4:36)]({DEMO_VIDEO_URL})**")
     st.header("Volunteer")
     subject = st.selectbox("Subject", SUBJECTS, format_func=lambda s: f"S{s:03d}")
     condition = st.radio("Task", list(CONDITIONS))

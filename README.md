@@ -1,14 +1,55 @@
 **Live app: https://mind-to-motion.streamlit.app**
 
+**Demo video (4:36): https://drive.google.com/file/d/1_Qv8pWM68hWXbjnEzBD7cZB0Te9YCfo2/view?usp=sharing**
+
 # 02-120-Project-EEG-
 
 EEG motor-imagery analysis and brain-computer interface demo (PhysioNet
 eegmmidb, subjects S001–S010, runs 3/4/7/8/11/12). The EDF recordings are in
-`data/` (each about 2.6 MB, 172 MB total), so the app needs no downloads.
+`data/` (60 files, about 2.6 MB each, 154 MB total), so the app needs no downloads.
+
+## What this program does
+
+*Can a computer tell which hand someone is imagining moving, from one 2-second EEG trial?*
+
+When you move a hand, or only imagine moving it, the 8–30 Hz "mu" and "beta" rhythms
+over the opposite side of the brain get weaker for a moment (event-related
+desynchronization, ERD). Electrode C3 sits over the left hemisphere (right hand), C4 over
+the right (left hand). This program measures that drop and trains a decoder that looks at
+one trial it has never seen and guesses "left" or "right". A brain-computer interface
+works the same way when it moves a cursor for someone who is paralysed.
+
+## The data
+
+[PhysioNet EEG Motor Movement/Imagery Dataset v1.0.0](https://physionet.org/content/eegmmidb/1.0.0/)
+(Schalk et al. 2004, open access): 64 scalp electrodes recorded at 160 Hz. In each trial a
+target appears on the left or right of a screen, and the volunteer opens and closes that
+fist (runs 3, 7, 11: **real** movement) or only imagines doing it (runs 4, 8, 12:
+**imagined**). This repo uses subjects S001–S010: 3 runs × 15 trials = 45 trials per
+subject and task, about 22 per hand.
+
+## How the decoder works
+
+The ERD measurement, CSP and the classifier are my own NumPy code (`eeg_bci/`). Libraries
+are used only to read the EDF files (MNE), for the band-pass filter (SciPy Butterworth)
+and for the eigenvalue solver (SciPy `eigh`).
+
+1. **Load** each EDF file into a NumPy array (electrodes × time) with the cue times and
+   left/right labels (`loading.py`).
+2. **Band-pass** to 8–30 Hz so only the mu and beta rhythms remain (`erd.py`).
+3. **Cut** a 2-second window, 0.5–2.5 s after each cue (`decoder.py`).
+4. **CSP (Common Spatial Patterns):** from the left and right trials' average covariance
+   matrices, solve a generalized eigenvalue problem to find 4 electrode weightings whose
+   power differs most between the two hands.
+5. **Band power:** the log of the power through each of those 4 filters gives 4 numbers
+   per trial.
+6. **Classify** with linear discriminant analysis (LDA): a weighted sum of the 4 numbers,
+   above 0 means "right", below 0 means "left". Platt scaling turns that score into a
+   calibrated confidence.
+
+Steps 4–6 are always fit on training trials only and scored on held-out trials.
 
 ## The app (`app.py`)
-
-*Can a computer tell which hand you're imagining moving, just from your brainwaves?*
 
 - **Read my mind**: guess left or right hand from one EEG trial, then see the
   decoder's guess, its calibrated confidence and the truth, with a running
@@ -74,17 +115,46 @@ well-decoded subjects decode just as well from the 21 motor-strip electrodes alo
 imagined 92.2%), so the decoder doesn't depend on visual signals from the back of the head. [`docs/how_it_works.md`](docs/how_it_works.md)
 explains the full pipeline and these results in detail.
 
+## Proposal checks and what I found
+
+My proposal listed four ways to check the model. Here is each one and the result.
+
+| Proposal check | Where | Result |
+|---|---|---|
+| **Science:** imagining the right hand lowers mu/beta more at C3 than C4, and the reverse for the left hand | `scripts/plot_erd.py`, [docs §3](docs/how_it_works.md) | **Yes for imagery.** S002 imagined mu ERD: right hand C3 −61% vs C4 −23%; left hand C4 −51% vs C3 −26%. Averaged over the 10 volunteers, the drop opposite the hand is about 13 points bigger than on the same side. Not every person shows it (S001 drops more at C3 for both hands). |
+| **Science:** real movement gives a stronger ERD than imagined | [docs §7](docs/how_it_works.md) | **Yes**, about 24% vs 12% mean mu drop at C3/C4. But real movement drops on *both* sides, so it decodes *worse* (55.3% vs 61.7%). I did not measure the post-movement beta rebound. |
+| **Solved by hand:** a 10 Hz sine whose amplitude halves gives ERD = −75%; no change gives 0% | `tests/test_erd.py` | **Pass** (−75%, 0% and +125% within 1 point, also after the 8–13 Hz band-pass). Band-pass keeps 10 Hz and removes 2 Hz and 40 Hz; the Laplacian cancels activity shared by all electrodes (`tests/test_spatial.py`). |
+| **Solved by hand:** clearly separable synthetic left/right data decodes at ~100% | `tests/test_decoder.py` | **Pass** (> 90% required). |
+| **Negative control:** shuffled left/right labels give ~50% | `tests/test_decoder.py`, [docs §7](docs/how_it_works.md) | **Pass.** The test checks it on synthetic data. On real EEG, 200 label shuffles give about 52% ± 8%. |
+| **Published values:** per-subject imagery accuracy about 60–85% | Results table above | **Partly.** Mean 61.7%, at the bottom of that range. 3 of 10 subjects fall inside it (S001, S005, S010), 2 are above it (S002 90%, S007 96%), and 5 are below 60%. The spread between people is wider than the range I expected. |
+
+## Run it on your own computer
+
+You need Python 3.10 or newer and git.
+
+```
+git clone https://github.com/syed-rob/02-120-Project-EEG-.git
+cd 02-120-Project-EEG-
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+Then:
+
+| What | Command | Time |
+|---|---|---|
+| Run the app (opens in your browser) | `.venv/bin/streamlit run app.py` | ~10 s to start |
+| Run the tests | `.venv/bin/python -m pytest` | ~3 s |
+| Decoding table and figure above | `.venv/bin/python scripts/decode_all.py` | ~10 s |
+| Motor-strip-only check | `.venv/bin/python scripts/channel_check.py` | ~15 s |
+| ERD curves at C3/C4 for one subject | `.venv/bin/python scripts/plot_erd.py 2 mu` | a few s |
+
+On Windows, use `.venv\Scripts\python` instead of `.venv/bin/python`.
+
 ## Tests
 
 `.venv/bin/python -m pytest` runs 48 tests on synthetic data with known answers
-(about 2 s).
-
-## Run the app locally
-
-```
-.venv/bin/pip install -r requirements.txt
-.venv/bin/streamlit run app.py
-```
+(about 3 s).
 
 ## Deploy on Streamlit Community Cloud
 
