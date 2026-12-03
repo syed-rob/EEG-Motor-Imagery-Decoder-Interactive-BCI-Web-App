@@ -70,6 +70,40 @@ random 5-fold splits, plus train-on-two-runs, test-on-the-third. Its
 confidence is Platt-calibrated inside the training data, so when it says 70%,
 it is right about 70% of the time.
 
+## The inference API (`api.py`)
+
+A FastAPI service puts the same decoder behind HTTP. Start it with
+`.venv/bin/uvicorn api:app`, then open http://127.0.0.1:8000/docs to try every
+endpoint in the browser.
+
+| Endpoint | What it does |
+|---|---|
+| `POST /predict` | Takes preprocessed trials and returns, for each trial, the predicted hand, a calibrated confidence, P(right) and the raw LDA score |
+| `GET /example/{subject}/{task}?n=5` | Real trials from the held-out run, already preprocessed, with their true labels |
+| `GET /models` | The subjects and tasks it can decode, and the input format it expects |
+| `GET /health` | Liveness check |
+
+"Preprocessed" means what the decoder trains on: all 64 channels in microvolts,
+band-passed 8–30 Hz, cut 0.5–2.5 s after the cue, so each trial is 64 × 320 samples.
+`/predict` returns a 422 error for any other shape, or for NaN values. Example request:
+
+```json
+{"subject": 7, "task": "imagined", "trials": [[[0.12, -0.53, ...], ...]]}
+```
+
+The response looks like this:
+
+```json
+{"subject": 7, "task": "imagined",
+ "predictions": [{"label": "right", "confidence": 0.87, "p_right": 0.87, "score": 1.9}]}
+```
+
+There is one decoder per subject and task. Each is fitted on the first two
+recording runs only, and `/example` serves trials from the third, so the API
+always predicts trials the decoder never trained on. On S002 imagined, it gets
+12 of 15 held-out trials right. Confidence uses Platt scaling fitted on
+out-of-fold scores of the training trials, the same as in the app.
+
 ## Results
 
 Left vs right decoding accuracy with the default decoder (8-30 Hz, 0.5-2.5 s after
@@ -144,6 +178,7 @@ Then:
 | What | Command | Time |
 |---|---|---|
 | Run the app (opens in your browser) | `.venv/bin/streamlit run app.py` | ~10 s to start |
+| Run the inference API (docs at http://127.0.0.1:8000/docs) | `.venv/bin/uvicorn api:app` | ~2 s to start |
 | Run the tests | `.venv/bin/python -m pytest` | ~3 s |
 | Decoding table and figure above | `.venv/bin/python scripts/decode_all.py` | ~10 s |
 | Motor-strip-only check | `.venv/bin/python scripts/channel_check.py` | ~15 s |
@@ -153,8 +188,8 @@ On Windows, use `.venv\Scripts\python` instead of `.venv/bin/python`.
 
 ## Tests
 
-`.venv/bin/python -m pytest` runs 48 tests on synthetic data with known answers
-(about 3 s).
+`.venv/bin/python -m pytest` runs 57 tests, about 3 s. They use synthetic data with
+known answers, plus one end-to-end API test on S007's held-out run (`tests/test_api.py`).
 
 ## Deploy on Streamlit Community Cloud
 
