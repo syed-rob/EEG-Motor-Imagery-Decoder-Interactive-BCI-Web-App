@@ -2,3 +2,8 @@
 __pycache__/
 .pytest_cache/
 .DS_Store
+
+# Local AI-assistant files
+journal/
+.claude/
+CLAUDE.md
