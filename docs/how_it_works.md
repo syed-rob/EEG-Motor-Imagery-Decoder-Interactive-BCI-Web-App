@@ -114,7 +114,7 @@ Imagined movement  right hand:  C3 -61.0%  C4 -22.7%
   much at C4 as at C3, and the right hand does the reverse: the opposite-side ERD the science
   predicts.
 - **Real movement is stronger but on both sides** (67-78% at C3 and C4 alike). Moving a hand also
-  involves the other hemisphere (bracing, balance, attention). The bigger ERD fits the proposal's
+  involves the other hemisphere (bracing, balance, attention). The bigger ERD fits my original
   prediction, but the missing left/right difference matters for decoding (see Section 7).
 - **People differ.** S001's imagined ERD is stronger at C3 for *both* hands, so only its
   right-hand trials show the expected side. S003 barely shows any ERD (within about ±7%).
@@ -282,9 +282,9 @@ filters. Chance is 50%.
   S007 84-89%). So the decoder carries over to a recording it never saw, which is what a real
   BCI needs.
 
-### Real movement was *not* easier to decode, against the proposal
+### Real movement was *not* easier to decode, against my hypothesis
 
-The proposal predicted that real movement would give a stronger signal than imagined movement.
+I predicted that real movement would give a stronger signal than imagined movement.
 For the ERD itself that is true. For S002, real movement weakens the rhythm by 67-78% versus
 23-61% for imagery (Section 3). Across all 10 volunteers, mu at the Laplacian C3/C4 drops by about
 24% on average for real movement versus 12% for imagery. For *decoding left vs right*, it is the

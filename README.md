@@ -2,9 +2,9 @@
 
 **Demo video (4:36): https://drive.google.com/file/d/1_Qv8pWM68hWXbjnEzBD7cZB0Te9YCfo2/view?usp=sharing**
 
-# 02-120-Project-EEG-
+# Mind to Motion: EEG Motor-Imagery BCI
 
-EEG motor-imagery analysis and brain-computer interface demo (PhysioNet
+A personal project: EEG motor-imagery analysis and brain-computer interface demo (PhysioNet
 eegmmidb, subjects S001–S010, runs 3/4/7/8/11/12). The EDF recordings are in
 `data/` (60 files, about 2.6 MB each, 154 MB total), so the app needs no downloads.
 
@@ -134,7 +134,7 @@ doesn't work for most. Across the 10 subjects neither average is significantly a
 chance (one-sided t-test vs 50%: imagined p = 0.055, real p = 0.14), which matches
 the "BCI inefficiency" reported in the literature.
 
-- **Real movement did not decode better than imagined, contrary to the proposal.**
+- **Real movement did not decode better than imagined, contrary to my hypothesis.**
   Real movement gives a *stronger* ERD, but on both hemispheres at once, so there is
   less left-vs-right difference to decode. Imagery gives a weaker but one-sided drop
   (61.7% vs 55.3%; the difference is not significant, Wilcoxon p = 0.32).
@@ -149,11 +149,11 @@ well-decoded subjects decode just as well from the 21 motor-strip electrodes alo
 imagined 92.2%), so the decoder doesn't depend on visual signals from the back of the head. [`docs/how_it_works.md`](docs/how_it_works.md)
 explains the full pipeline and these results in detail.
 
-## Proposal checks and what I found
+## Validation checks and what I found
 
-My proposal listed four ways to check the model. Here is each one and the result.
+I planned four ways to check the model before building it. Here is each one and the result.
 
-| Proposal check | Where | Result |
+| Check | Where | Result |
 |---|---|---|
 | **Science:** imagining the right hand lowers mu/beta more at C3 than C4, and the reverse for the left hand | `scripts/plot_erd.py`, [docs §3](docs/how_it_works.md) | **Yes for imagery.** S002 imagined mu ERD: right hand C3 −61% vs C4 −23%; left hand C4 −51% vs C3 −26%. Averaged over the 10 volunteers, the drop opposite the hand is about 13 points bigger than on the same side. Not every person shows it (S001 drops more at C3 for both hands). |
 | **Science:** real movement gives a stronger ERD than imagined | [docs §7](docs/how_it_works.md) | **Yes**, about 24% vs 12% mean mu drop at C3/C4. But real movement drops on *both* sides, so it decodes *worse* (55.3% vs 61.7%). I did not measure the post-movement beta rebound. |
