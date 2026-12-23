@@ -1,8 +1,8 @@
-**Live app: https://mind-to-motion.streamlit.app**
-
-**Demo video (4:36): https://drive.google.com/file/d/1_Qv8pWM68hWXbjnEzBD7cZB0Te9YCfo2/view?usp=sharing**
-
 # EEG Motor-Imagery Decoder & Interactive BCI Web App
+
+![EEG Motor-Imagery Decoder & Interactive BCI Web App](figures/cover.png)
+
+**Live app: https://mind-to-motion.streamlit.app**
 
 A personal project: EEG motor-imagery analysis and brain-computer interface demo (PhysioNet
 eegmmidb, subjects S001–S010, runs 3/4/7/8/11/12). The EDF recordings are in
