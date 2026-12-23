@@ -2,7 +2,7 @@
 
 **Demo video (4:36): https://drive.google.com/file/d/1_Qv8pWM68hWXbjnEzBD7cZB0Te9YCfo2/view?usp=sharing**
 
-# Mind to Motion: EEG Motor-Imagery BCI
+# EEG Motor-Imagery Decoder & Interactive BCI Web App
 
 A personal project: EEG motor-imagery analysis and brain-computer interface demo (PhysioNet
 eegmmidb, subjects S001–S010, runs 3/4/7/8/11/12). The EDF recordings are in
@@ -167,8 +167,8 @@ I planned four ways to check the model before building it. Here is each one and 
 You need Python 3.10 or newer and git.
 
 ```
-git clone https://github.com/syed-rob/02-120-Project-EEG-.git
-cd 02-120-Project-EEG-
+git clone https://github.com/syed-rob/EEG-Motor-Imagery-Decoder-Interactive-BCI-Web-App.git
+cd EEG-Motor-Imagery-Decoder-Interactive-BCI-Web-App
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
@@ -195,6 +195,6 @@ known answers, plus one end-to-end API test on S007's held-out run (`tests/test_
 
 1. Go to https://share.streamlit.io and sign in with GitHub.
 2. Click **Create app** → **Deploy a public app from GitHub**.
-3. Repository: `syed-rob/02-120-Project-EEG-`, branch: `main`, main file: `app.py`.
+3. Repository: `syed-rob/EEG-Motor-Imagery-Decoder-Interactive-BCI-Web-App`, branch: `main`, main file: `app.py`.
 4. Under **Advanced settings**, pick the newest Python version offered.
 5. Click **Deploy**.
