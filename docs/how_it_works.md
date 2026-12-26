@@ -202,7 +202,7 @@ splits, plus train-on-two-runs, test-on-the-third. The game and the trial-by-tri
 prediction per trial, so they use the first of those splits (seed 0). Only the open tab runs
 (`st.tabs(..., on_change="rerun")`), so the slow leaderboard doesn't delay the first page.
 
-The app has five tabs, all for the volunteer and task chosen in the sidebar:
+The app has six tabs. All but the last two use the volunteer and task chosen in the sidebar:
 
 - **Read my mind:** you guess the hand from one trial's mu power at C3 and C4 (Laplacian, as in
   Section 3). The decoder guesses from the same trial in its own way: CSP on all 64 electrodes at
@@ -226,6 +226,8 @@ The app has five tabs, all for the volunteer and task chosen in the sidebar:
 - **Trial by trial:** the decoder's score and calibrated P(right) for every trial.
 - **Leaderboard:** the results in Section 7. Bars are the 10-split mean, diamonds are the
   new-run accuracy.
+- **History:** the predictions stored in the SQLite database (Section 9), with filters. Each round
+  of the game adds a row.
 
 ## 7. Results: decoding accuracy for every subject
 
@@ -375,3 +377,46 @@ You can't check ERD or CSP on real brains, because nobody knows the true answer.
 **A bug the tests caught:** the first version of the ERD code gave −72% instead of −75%. The
 smoothing step averaged zeros in past the edges of the window, which made the baseline look
 smaller than it was. The fix divides by how many real samples the window covered.
+
+## 9. `eeg_bci/history.py`: the prediction database
+
+SQLite keeps a whole database in one file and comes with Python, so there is no server to set up.
+There are three tables because there are three kinds of things: volunteers, trials and predictions.
+
+- **Primary key (PK):** a number that identifies one row, like `trial_id`.
+- **Foreign key (FK):** a column that points at a row in another table. `predictions.trial_id` says
+  which trial a prediction is about. SQLite refuses a prediction for a trial that doesn't exist.
+- **JOIN:** follows those pointers to put rows back together. To know if a guess was right, the query
+  joins `predictions` to `trials` and compares `predicted_hand` with `true_hand`.
+- **GROUP BY:** makes one result row per subject and task. `AVG(p.predicted_hand = t.true_hand)` is
+  the accuracy, because each comparison is 1 (right) or 0 (wrong).
+
+**Why not one big table?** The true hand would be repeated for every prediction of the same trial, and
+the copies could disagree. Storing each fact once is called *normalization*. For the same reason there
+is no "correct" column.
+
+**What the database itself guarantees.** `CHECK` rules reject impossible values (a hand that isn't left
+or right, a probability above 1). A unique index allows only one cross-validation prediction per trial,
+so filling the table twice can't double-count. Each block of writes is a *transaction*: if something
+fails halfway, all of it is undone. Values are passed as `?` parameters instead of being pasted into the
+SQL text, which prevents SQL injection.
+
+## 10. `eeg_bci/audit.py` and `eeg_bci/agent.py`: the accuracy agent
+
+`audit.py` holds the checks, and there is no AI in it. The most important one retrains the decoder from the
+EDF files and compares the result with the README and the CSV, allowing only for rounding.
+
+`agent.py` lets an AI model use those checks as *tools*. It is a loop: send the conversation and the list
+of tools to the model, run the tools it asks for on this computer, add the results to the conversation, and
+repeat until it hands in a report. What makes it an agent, not a script, is that the model decides which
+checks to run next based on what it has seen so far.
+
+**Why the model isn't trusted with the numbers.** Language models can state wrong things confidently. So
+`submit_report` compares each verdict with what `recompute_accuracy` measured, and refuses the report if
+they disagree or if a subject was skipped. The script's pass or fail also comes from the measurements,
+not from the model's text. A limit of 25 turns stops a confused run from going on forever.
+
+**What it can't catch.** Recomputing uses the same decoder code, so a mistake in that code would give the
+same wrong number twice. The shuffle control covers one important kind of mistake: if test answers leaked
+into training, accuracy would stay high even with scrambled labels. For S007 imagined it drops from 96%
+to 44%.

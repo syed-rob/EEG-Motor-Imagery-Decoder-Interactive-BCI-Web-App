@@ -62,6 +62,8 @@ Steps 4–6 are always fit on training trials only and scored on held-out trials
 - **Trial by trial**: the decoder's score for every trial, true vs predicted.
 - **Leaderboard**: decoder accuracy for all 10 subjects, real vs imagined,
   averaged over 10 cross-validation splits, plus accuracy on a held-out run.
+- **History**: browse and filter the predictions stored in the SQLite database,
+  with accuracy per volunteer computed in SQL.
 
 The decoder (`eeg_bci/decoder.py`) is Common Spatial Patterns + log band power
 + linear discriminant analysis, written in NumPy. Every accuracy is measured on
@@ -80,6 +82,9 @@ endpoint in the browser.
 |---|---|
 | `POST /predict` | Takes preprocessed trials and returns, for each trial, the predicted hand, a calibrated confidence, P(right) and the raw LDA score |
 | `GET /example/{subject}/{task}?n=5` | Real trials from the held-out run, already preprocessed, with their true labels |
+| `POST /predict/recorded` | Predicts one trial of the held-out run and saves the result to the database |
+| `GET /history?subject=7&source=api` | Stored predictions, newest first, with optional filters |
+| `GET /history/accuracy` | Accuracy per subject and task, computed in SQL |
 | `GET /models` | The subjects and tasks it can decode, and the input format it expects |
 | `GET /health` | Liveness check |
 
@@ -103,6 +108,71 @@ recording runs only, and `/example` serves trials from the third, so the API
 always predicts trials the decoder never trained on. On S002 imagined, it gets
 12 of 15 held-out trials right. Confidence uses Platt scaling fitted on
 out-of-fold scores of the training trials, the same as in the app.
+
+## The prediction history (`eeg_bci/history.py`)
+
+Predictions are stored in a SQLite database with three tables, written in plain SQL:
+
+```
+subjects                trials                       predictions
+--------                ------                       -----------
+subject_id  PK  <----   subject_id  FK               prediction_id   PK
+code                    trial_id    PK       <----   trial_id        FK
+                        task, run, trial_no          source, predicted_hand
+                        true_hand                    p_right, score
+                                                     player_guess, created_at
+```
+
+`scripts/build_database.py` stores one prediction for each of the 900 recorded trials
+(10 subjects × 2 tasks × 45), each made by a decoder that never saw that trial. Rounds
+played in the app and calls to `/predict/recorded` add more. Whether a prediction was
+right is not stored but computed by joining it with its trial:
+
+```sql
+SELECT s.code, t.task, COUNT(*) AS predictions,
+       AVG(p.predicted_hand = t.true_hand) AS accuracy
+FROM predictions p
+JOIN trials t   ON t.trial_id = p.trial_id
+JOIN subjects s ON s.subject_id = t.subject_id
+WHERE p.source = 'cross-validation'
+GROUP BY s.subject_id, t.task
+ORDER BY accuracy DESC;
+```
+
+The database is a local file, `predictions.db`, that is not in git. On the live site it is
+rebuilt whenever the server restarts, so game rounds played there are not permanent.
+
+## The accuracy agent (`eeg_bci/agent.py`)
+
+An AI agent that checks whether the accuracy numbers in this README hold up against the
+raw recordings. A Claude model gets four tools and decides what to look into:
+
+| Tool | What it does |
+|---|---|
+| `recompute_accuracy` | Retrains and retests the decoder from the EDF files and compares with the README and `decoding_results.csv` |
+| `inspect_recordings` | Reports sampling rate, channels and left/right cue counts in the raw files |
+| `shuffle_control` | Scrambles the labels; accuracy should fall to about 50%, or answers are leaking |
+| `check_database` | Compares the stored true hands and the SQL accuracy with the recordings |
+
+The model picks the checks and explains the results, but it can't change a number: a report
+that skips a subject, or whose verdict contradicts the measurement, is refused and sent back.
+Only summary numbers are sent to the model, never the EEG. Recomputing uses this project's own
+decoder, so it catches stale or mistyped numbers; the shuffle control is what tests for leakage.
+
+The same checks also run without any AI, free and offline:
+
+```
+.venv/bin/python scripts/accuracy_agent.py --no-ai
+```
+
+All 20 published accuracies match the recordings, and S007 imagined falls from 96% to 44% when
+the labels are scrambled. To run the agent itself (paid Claude API):
+
+```
+.venv/bin/pip install -r requirements-agent.txt
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+.venv/bin/python scripts/accuracy_agent.py --subjects 2 7
+```
 
 ## Results
 
@@ -179,7 +249,9 @@ Then:
 |---|---|---|
 | Run the app (opens in your browser) | `.venv/bin/streamlit run app.py` | ~10 s to start |
 | Run the inference API (docs at http://127.0.0.1:8000/docs) | `.venv/bin/uvicorn api:app` | ~2 s to start |
-| Run the tests | `.venv/bin/python -m pytest` | ~3 s |
+| Run the tests | `.venv/bin/python -m pytest` | ~10 s |
+| Fill the prediction database | `.venv/bin/python scripts/build_database.py` | ~10 s |
+| Check the published accuracies (no AI) | `.venv/bin/python scripts/accuracy_agent.py --no-ai` | ~15 s |
 | Decoding table and figure above | `.venv/bin/python scripts/decode_all.py` | ~10 s |
 | Motor-strip-only check | `.venv/bin/python scripts/channel_check.py` | ~15 s |
 | ERD curves at C3/C4 for one subject | `.venv/bin/python scripts/plot_erd.py 2 mu` | a few s |
@@ -188,8 +260,10 @@ On Windows, use `.venv\Scripts\python` instead of `.venv/bin/python`.
 
 ## Tests
 
-`.venv/bin/python -m pytest` runs 57 tests, about 3 s. They use synthetic data with
-known answers, plus one end-to-end API test on S007's held-out run (`tests/test_api.py`).
+`.venv/bin/python -m pytest` runs 92 tests, about 10 s. Most use synthetic data with
+known answers; a few run the real pipeline on S007's recordings. The database tests use a
+temporary file, and the agent tests use a scripted stand-in for the AI model, so they are
+free and offline.
 
 ## Deploy on Streamlit Community Cloud
 
