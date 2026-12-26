@@ -4,7 +4,7 @@ import sqlite3
 import numpy as np
 import pytest
 
-from eeg_bci import history
+from eeg_bci import audit, history
 from tests.test_decoder import synthetic
 
 
@@ -107,3 +107,24 @@ def test_fill_baseline_stores_each_trial_once_and_can_be_repeated(tmp_path, monk
         conn.execute("DELETE FROM predictions WHERE prediction_id = 1")
         assert history.fill_baseline(conn, [1]) == 60
         assert history.count_by_source(conn) == {"cross-validation": 120}
+
+
+def test_saved_baseline_loads_once_and_matches_the_published_results(tmp_path):
+    published = audit.read_csv_claims()
+    with history.connect(tmp_path / "test.db") as conn:
+        assert history.load_baseline(conn) == 900
+        assert history.load_baseline(conn) == 0
+        rows = history.accuracy_by_subject(conn)
+        assert len(rows) == 20
+        for r in rows:
+            claim = published[int(r["subject"][1:]), r["task"]]
+            assert r["accuracy"] == pytest.approx(claim["cv_seed0"], abs=0.0001)
+
+
+def test_export_then_load_gives_the_same_predictions(db, tmp_path):
+    with history.connect(db) as conn:
+        history.export_baseline(conn, tmp_path / "saved.csv")
+        before = history.accuracy_by_subject(conn)
+    with history.connect(tmp_path / "copy.db") as conn:
+        assert history.load_baseline(conn, tmp_path / "saved.csv") == 4
+        assert history.accuracy_by_subject(conn) == before

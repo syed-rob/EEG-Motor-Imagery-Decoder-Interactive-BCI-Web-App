@@ -1,6 +1,11 @@
 """Create predictions.db and store one prediction for every recorded trial.
 
 Usage:  .venv/bin/python scripts/build_database.py
+        .venv/bin/python scripts/build_database.py --export
+
+--export also saves the predictions to figures/baseline_predictions.csv, which
+the app loads so visitors don't wait for training. Run it with an empty
+database after changing the decoder.
 
 Safe to run again: subjects that are already stored are skipped, and rounds
 played in the app are never touched.
@@ -19,6 +24,8 @@ def main():
         added = history.fill_baseline(conn, subjects)
         print(f"{history.DB_PATH.name}: added {added} predictions; "
               f"stored now: {history.count_by_source(conn)}\n")
+        if "--export" in sys.argv[1:]:
+            history.export_baseline(conn)
         print(f"{'subject':9}{'task':10}{'correct':>9}{'accuracy':>10}")
         for r in history.accuracy_by_subject(conn):
             print(f"{r['subject']:9}{r['task']:10}{r['correct']:>5}/{r['predictions']}"

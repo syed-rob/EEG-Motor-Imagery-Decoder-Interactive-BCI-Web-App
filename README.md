@@ -90,7 +90,7 @@ endpoint in the browser.
 
 "Preprocessed" means what the decoder trains on: all 64 channels in microvolts,
 band-passed 8–30 Hz, cut 0.5–2.5 s after the cue, so each trial is 64 × 320 samples.
-`/predict` returns a 422 error for any other shape, or for NaN values. Example request:
+`/predict` returns a 422 error for any other shape, for NaN values, or for a completely flat signal. Example request:
 
 ```json
 {"subject": 7, "task": "imagined", "trials": [[[0.12, -0.53, ...], ...]]}
@@ -138,6 +138,9 @@ WHERE p.source = 'cross-validation'
 GROUP BY s.subject_id, t.task
 ORDER BY accuracy DESC;
 ```
+
+The app loads those 900 from `figures/baseline_predictions.csv`, so visitors don't wait for
+training, and `scripts/accuracy_agent.py --no-ai` checks the stored values against the recordings.
 
 The database is a local file, `predictions.db`, that is not in git. On the live site it is
 rebuilt whenever the server restarts, so game rounds played there are not permanent.
@@ -260,7 +263,7 @@ On Windows, use `.venv\Scripts\python` instead of `.venv/bin/python`.
 
 ## Tests
 
-`.venv/bin/python -m pytest` runs 92 tests, about 10 s. Most use synthetic data with
+`.venv/bin/python -m pytest` runs 95 tests, about 10 s. Most use synthetic data with
 known answers; a few run the real pipeline on S007's recordings. The database tests use a
 temporary file, and the agent tests use a scripted stand-in for the AI model, so they are
 free and offline.

@@ -151,11 +151,11 @@ def trial_erd(subject, condition, band, which):
 
 # ------------------------------------------------------ prediction history --
 
-@st.cache_resource(show_spinner="Building the prediction database (first time only, about 10 s)...")
+@st.cache_resource(show_spinner="Building the prediction database...")
 def fill_history():
     """Store one held-out prediction for every recorded trial (once per server start)."""
     with history.connect() as conn:
-        history.fill_baseline(conn, SUBJECTS)
+        history.load_baseline(conn)
 
 
 def save_round(subject, condition, index, hand, p_right, score, guess, labels, run_of):

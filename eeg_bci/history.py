@@ -14,6 +14,7 @@ SQLite keeps the whole database in one file and ships with Python, so there is
 no server to run. Values are always passed as ? parameters, never pasted into
 the SQL text, which is what prevents SQL injection.
 """
+import csv
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -28,6 +29,9 @@ from eeg_bci.loading import DATA_DIR, IMAGINED_RUNS, REAL_RUNS
 
 DB_PATH = Path(os.environ.get("EEG_DB", DATA_DIR.parent / "predictions.db"))
 TASKS = {"real": REAL_RUNS, "imagined": IMAGINED_RUNS}
+# The 900 baseline predictions, saved so the app can load them in an instant
+# instead of retraining. scripts/build_database.py --export writes this file.
+BASELINE_CSV = DATA_DIR.parent / "figures" / "baseline_predictions.csv"
 
 # Where a prediction came from.
 BASELINE = "cross-validation"   # one per trial, made by a decoder that never saw it
@@ -153,6 +157,42 @@ def fill_baseline(conn, subjects):
                 save_prediction(conn, subject, run, k, BASELINE, hand, p, s)
             added += len(keys)
     return added
+
+
+def load_baseline(conn, path=None):
+    """Fill the baseline from the saved CSV. Trials that already have a baseline
+    prediction are left alone. Returns the number of predictions added."""
+    before = count_by_source(conn).get(BASELINE, 0)
+    with open(path or BASELINE_CSV, newline="") as f:
+        rows = list(csv.DictReader(f))
+    conn.executemany("INSERT OR IGNORE INTO subjects (subject_id, code) VALUES (:subject_id, :code)",
+                     [{**r, "code": f"S{int(r['subject_id']):03d}"} for r in rows])
+    conn.executemany(
+        """INSERT INTO trials (subject_id, task, run, trial_no, true_hand)
+           VALUES (:subject_id, :task, :run, :trial_no, :true_hand)
+           ON CONFLICT (subject_id, run, trial_no) DO NOTHING""", rows)
+    conn.executemany(
+        """INSERT INTO predictions (trial_id, source, predicted_hand, p_right, score)
+           SELECT trial_id, 'cross-validation', :predicted_hand, :p_right, :score
+           FROM trials
+           WHERE subject_id = :subject_id AND run = :run AND trial_no = :trial_no
+           ON CONFLICT DO NOTHING""",
+        [{**r, "p_right": float(r["p_right"]), "score": float(r["score"])} for r in rows])
+    return count_by_source(conn).get(BASELINE, 0) - before
+
+
+def export_baseline(conn, path=None):
+    """Write the baseline predictions to the CSV that load_baseline reads."""
+    cursor = conn.execute(
+        """SELECT t.subject_id, t.task, t.run, t.trial_no, t.true_hand, p.predicted_hand,
+                  ROUND(p.p_right, 4) AS p_right, ROUND(p.score, 4) AS score
+           FROM predictions p JOIN trials t ON t.trial_id = p.trial_id
+           WHERE p.source = 'cross-validation'
+           ORDER BY t.subject_id, t.run, t.trial_no""")
+    with open(path or BASELINE_CSV, "w", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow([column[0] for column in cursor.description])
+        writer.writerows(cursor)
 
 
 # --------------------------------------------------------------- reading ----

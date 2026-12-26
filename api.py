@@ -171,6 +171,8 @@ def predict(req: PredictRequest):
         raise HTTPException(422, "each trial needs at least 2 samples per channel.")
     if not np.isfinite(trials).all():
         raise HTTPException(422, "trials contain NaN or infinite values.")
+    if (np.ptp(trials, axis=2) == 0).all(axis=1).any():
+        raise HTTPException(422, "a trial is completely flat, so there is no signal to decode.")
 
     return PredictResponse(subject=req.subject, task=req.task,
                            predictions=_predictions(model, trials))

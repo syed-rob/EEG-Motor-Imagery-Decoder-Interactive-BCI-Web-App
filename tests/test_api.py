@@ -63,6 +63,7 @@ def test_confidence_is_probability_of_predicted_label(synthetic_model):
     np.zeros((2, 5, 200)),        # wrong channel count (model has 6)
     np.zeros((6, 200)),           # one trial without the trial axis
     np.zeros((0, 6, 200)),        # no trials
+    np.full((1, 6, 200), 5.0),    # flat signal: nothing to decode
 ])
 def test_predict_rejects_wrong_shape(synthetic_model, bad):
     assert post(bad).status_code == 422
