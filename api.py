@@ -13,6 +13,8 @@ One decoder per subject and task (CSP + LDA from eeg_bci/decoder.py, default
 settings). It is fitted on the first two recording runs only; the third run is
 held out, and /example serves trials from it, so the predictions you see are
 for trials the decoder never trained on (the README's "run-out" test).
+POST /predict/recorded predicts one of those trials and saves the result to the
+SQLite history (eeg_bci/history.py), which GET /history and /history/accuracy read.
 Confidence comes from Platt scaling fitted on out-of-fold scores of the
 training trials, as in the app.
 """
@@ -20,9 +22,10 @@ from functools import lru_cache
 from typing import Literal
 
 import numpy as np
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from eeg_bci import history
 from eeg_bci.decoder import (
     DEFAULT_BAND, DEFAULT_N_FILTERS, DEFAULT_WINDOW, crop, cross_val_predict,
     decision_scores, fit_decoder, fit_platt, load_runs,
@@ -36,6 +39,7 @@ N_CHANNELS = 64
 N_TIMES = int(round((DEFAULT_WINDOW[1] - DEFAULT_WINDOW[0]) * FS))   # 320
 
 Task = Literal["real", "imagined"]
+Source = Literal["cross-validation", "game", "api"]
 
 app = FastAPI(
     title="EEG motor-imagery decoder",
@@ -99,10 +103,33 @@ class Prediction(BaseModel):
     score: float = Field(description="Raw LDA score; > 0 means 'right'.")
 
 
+class RecordedRequest(BaseModel):
+    subject: int = Field(description="Which subject, e.g. 7.", examples=[7])
+    task: Task = Field(description="'imagined' or 'real' movement.", examples=["imagined"])
+    trial_no: int = Field(ge=1, description="Trial number in the held-out run, from 1.",
+                          examples=[1])
+
+
+class RecordedPrediction(Prediction):
+    prediction_id: int
+    run: int
+    trial_no: int
+    true_hand: Literal["left", "right"]
+
+
 class PredictResponse(BaseModel):
     subject: int
     task: Task
     predictions: list[Prediction]
+
+
+def _predictions(model, trials):
+    scores = decision_scores(model, trials)
+    a, b = model["platt"]
+    p_right = 1 / (1 + np.exp(-(a * scores + b)))
+    return [Prediction(label="right" if p > 0.5 else "left", confidence=float(max(p, 1 - p)),
+                       p_right=float(p), score=float(s))
+            for p, s in zip(p_right, scores)]
 
 
 # ------------------------------------------------------------ endpoints -----
@@ -145,15 +172,45 @@ def predict(req: PredictRequest):
     if not np.isfinite(trials).all():
         raise HTTPException(422, "trials contain NaN or infinite values.")
 
-    scores = decision_scores(model, trials)
-    a, b = model["platt"]
-    p_right = 1 / (1 + np.exp(-(a * scores + b)))
-    return PredictResponse(
-        subject=req.subject, task=req.task,
-        predictions=[Prediction(label="right" if p > 0.5 else "left",
-                                confidence=float(max(p, 1 - p)),
-                                p_right=float(p), score=float(s))
-                     for p, s in zip(p_right, scores)])
+    return PredictResponse(subject=req.subject, task=req.task,
+                           predictions=_predictions(model, trials))
+
+
+@app.post("/predict/recorded", response_model=RecordedPrediction, status_code=201)
+def predict_recorded(req: RecordedRequest):
+    """Predict one trial of the held-out run and save the result to the history.
+
+    Only recorded trials are saved: their true hand is known, so the stored
+    accuracy means something. Trials sent to /predict are not stored.
+    """
+    _check_subject(req.subject)
+    x, y = get_examples(req.subject, req.task)
+    if req.trial_no > len(y):
+        raise HTTPException(404, f"The held-out run has trials 1-{len(y)}.")
+    k = req.trial_no - 1
+    p = _predictions(get_model(req.subject, req.task), x[[k]])[0]
+    run = TASKS[req.task][-1]
+    with history.connect() as conn:
+        history.add_trials(conn, req.subject, req.task, run, y)
+        prediction_id = history.save_prediction(
+            conn, req.subject, run, req.trial_no, history.API, p.label, p.p_right, p.score)
+    return RecordedPrediction(**p.model_dump(), prediction_id=prediction_id, run=run,
+                              trial_no=req.trial_no, true_hand=str(y[k]))
+
+
+@app.get("/history")
+def get_history(subject: int | None = None, task: Task | None = None,
+                source: Source | None = None, limit: int = Query(50, ge=1, le=1000)):
+    """Stored predictions, newest first, with optional filters."""
+    with history.connect() as conn:
+        return history.recent_predictions(conn, limit, subject, task, source)
+
+
+@app.get("/history/accuracy")
+def get_history_accuracy(source: Source = history.BASELINE):
+    """Accuracy per subject and task, computed in SQL from the stored predictions."""
+    with history.connect() as conn:
+        return history.accuracy_by_subject(conn, source)
 
 
 @app.get("/example/{subject}/{task}")

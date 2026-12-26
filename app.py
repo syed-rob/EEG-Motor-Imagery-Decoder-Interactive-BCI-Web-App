@@ -6,6 +6,7 @@ On Streamlit Community Cloud, set the main file to app.py.
 All EEG comes from the EDF files in the repo's data/ folder (PhysioNet
 eegmmidb, subjects S001-S010), so nothing is downloaded at runtime.
 """
+import sqlite3
 import warnings
 
 import matplotlib
@@ -15,6 +16,7 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
+from eeg_bci import history
 from eeg_bci.decoder import (
     DEFAULT_BAND, DEFAULT_N_FILTERS, DEFAULT_WINDOW, N_SEEDS, TUNING_GRID,
     accuracy, chance_threshold, crop, cross_val_predict, cross_val_proba,
@@ -35,6 +37,7 @@ st.set_page_config(page_title="Read my mind: EEG BCI demo", layout="wide")
 
 CONDITIONS = {"Imagined movement": IMAGINED_RUNS, "Real movement": REAL_RUNS}
 SUBJECTS = sorted({int(p.name[1:4]) for p in DATA_DIR.glob("S*R*.edf")})
+TASK_KEYS = {"Imagined movement": "imagined", "Real movement": "real"}   # names in the database
 COLORS = {"left": "#1f77b4", "right": "#d62728"}
 SMOOTH_S = 0.5   # ERD smoothing window, seconds (trailing, so nothing leaks before the cue)
 # Trials are cut SMOOTH_S earlier than the -1 s baseline start, so the trailing
@@ -146,6 +149,29 @@ def trial_erd(subject, condition, band, which):
     return erd[:, shown], times[shown]
 
 
+# ------------------------------------------------------ prediction history --
+
+@st.cache_resource(show_spinner="Building the prediction database (first time only, about 10 s)...")
+def fill_history():
+    """Store one held-out prediction for every recorded trial (once per server start)."""
+    with history.connect() as conn:
+        history.fill_baseline(conn, SUBJECTS)
+
+
+def save_round(subject, condition, index, hand, p_right, score, guess, labels, run_of):
+    """Store one round of the game. The game goes on if the database can't be written."""
+    r = run_of[index]
+    in_run = np.flatnonzero(run_of == r)
+    run = CONDITIONS[condition][r]
+    try:
+        with history.connect() as conn:
+            history.add_trials(conn, subject, TASK_KEYS[condition], run, labels[in_run])
+            history.save_prediction(conn, subject, run, index - in_run[0] + 1, history.GAME,
+                                    hand, p_right, score, player_guess=guess)
+    except sqlite3.Error as e:
+        st.toast(f"This round wasn't saved to the history ({e}).")
+
+
 # ---------------------------------------------------------------- figures --
 
 def head_outline(fig, row=None, col=None):
@@ -209,7 +235,7 @@ with st.sidebar:
     st.header("Volunteer")
     subject = st.selectbox("Subject", SUBJECTS, format_func=lambda s: f"S{s:03d}")
     condition = st.radio("Task", list(CONDITIONS))
-    st.caption("Every tab uses this volunteer and task, except the leaderboard.")
+    st.caption("Every tab uses this volunteer and task, except the leaderboard and history.")
     with st.expander("How accuracy is measured"):
         st.markdown(
             "Every number in this app comes from trials the decoder **never trained on**.\n\n"
@@ -224,7 +250,7 @@ with st.sidebar:
 default = evaluate(subject, condition, DEFAULT_BAND, DEFAULT_WINDOW, DEFAULT_N_FILTERS)
 default_preds, default_scores = default["preds"], default["scores"]
 p_right = calibrated_proba(subject, condition)
-_, labels, times, channels, fs, _ = trials_for(subject, condition, MU_BAND)
+_, labels, times, channels, fs, run_of = trials_for(subject, condition, MU_BAND)
 n_trials = len(labels)
 
 # Game state, kept across reruns. Trials are dealt from a shuffled deck, so
@@ -246,8 +272,9 @@ if state.get("dataset") != (subject, condition):
     state.deck = None
     deal()
 
-tab_game, tab_tune, tab_movie, tab_trials, tab_board = st.tabs(
-    ["Read my mind", "Tune the decoder", "Brain movie", "Trial by trial", "Leaderboard"],
+tab_game, tab_tune, tab_movie, tab_trials, tab_board, tab_history = st.tabs(
+    ["Read my mind", "Tune the decoder", "Brain movie", "Trial by trial", "Leaderboard",
+     "History"],
     key="tab", on_change="rerun")   # only the open tab runs, so slow tabs don't block
 
 # ---- Read my mind ---------------------------------------------------------
@@ -285,6 +312,8 @@ if tab_game.open:
                     score["rounds"] += 1
                     score["you"] += int(hand == truth)
                     score["model"] += int(model_guess == truth)
+                    save_round(subject, condition, i, model_guess, p_right[i],
+                               default_scores[i], hand, labels, run_of)
                     st.rerun()
         else:
             truth, model_guess = labels[i], default_preds[i]
@@ -582,3 +611,55 @@ if tab_board.open:
             f"A note on the thresholds: they come from a binomial test on {n_board} trials. The "
             "bars average several splits of the same trials, so treat the lines as a "
             "guide rather than an exact test.")
+
+# ---- History --------------------------------------------------------------
+if tab_history.open:
+    with tab_history:
+        fill_history()
+        st.markdown(
+            "This app keeps its predictions in a **SQLite database** with three tables: `subjects`, "
+            "`trials` and `predictions`. It starts with one prediction per recorded trial, made "
+            "by a decoder that never saw that trial, and each round of *Read my mind* adds one "
+            "more. The numbers below come straight from SQL queries.")
+        with history.connect() as conn:
+            counts = history.count_by_source(conn)
+            by_subject = history.accuracy_by_subject(conn)
+            rounds, player_ok, decoder_ok = history.player_vs_decoder(conn)
+        h1, h2, h3 = st.columns(3)
+        h1.metric("Predictions stored", sum(counts.values()))
+        h2.metric("Players, all games", f"{player_ok} / {rounds}")
+        h3.metric("Decoder, same trials", f"{decoder_ok} / {rounds}")
+
+        st.subheader("Browse the predictions")
+        f1, f2, f3 = st.columns(3)
+        who = f1.selectbox("Volunteer", [None, *SUBJECTS], key="history_subject",
+                           format_func=lambda s: "All" if s is None else f"S{s:03d}")
+        what = f2.selectbox("Movement", [None, *TASK_KEYS.values()], key="history_task",
+                            format_func=lambda t: "All" if t is None else t.capitalize())
+        origin = f3.selectbox(
+            "Came from", [None, history.GAME, history.BASELINE, history.API], key="history_source",
+            format_func=lambda s: {None: "All", history.API: "API"}.get(s) or s.capitalize())
+        with history.connect() as conn:
+            found = history.recent_predictions(conn, 200, who, what, origin)
+        if found:
+            st.dataframe(
+                [{"saved (UTC)": r["created_at"], "from": r["source"], "volunteer": r["subject"],
+                  "task": r["task"], "run": r["run"], "trial": r["trial_no"],
+                  "true hand": r["true_hand"], "decoder": r["predicted_hand"],
+                  "decoder correct": bool(r["correct"]), "P(right)": f"{r['p_right']:.0%}",
+                  "player": r["player_guess"] or ""} for r in found],
+                hide_index=True, width="stretch")
+            st.caption(f"Newest {len(found)} matching predictions (200 at most).")
+        else:
+            st.info("No predictions match these filters yet.")
+
+        st.subheader("Accuracy per volunteer, computed in SQL")
+        st.dataframe([{"volunteer": r["subject"], "task": r["task"],
+                       "correct": f"{r['correct']} of {r['predictions']}",
+                       "accuracy": f"{r['accuracy']:.1%}"} for r in by_subject],
+                     hide_index=True, width="stretch")
+        st.caption(
+            "These use a single 5-fold split, like the Trial by trial tab, so they differ a "
+            f"little from the Leaderboard, which averages {N_SEEDS} splits. The live site's "
+            "database is rebuilt when the server restarts, so game rounds there don't last "
+            "forever. Only the guesses are saved, nothing about who played.")

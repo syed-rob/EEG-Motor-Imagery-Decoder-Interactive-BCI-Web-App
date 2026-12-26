@@ -88,3 +88,43 @@ def test_real_held_out_run_end_to_end():
                                       "trials": ex["trials"]})
     labels = [p["label"] for p in r.json()["predictions"]]
     assert np.mean(np.array(labels) == np.array(ex["labels"])) >= 0.7
+
+
+# ---------------------------------------------------------------- history ----
+
+@pytest.fixture
+def temp_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(api.history, "DB_PATH", tmp_path / "test.db")
+
+
+def test_recorded_prediction_is_saved_and_listed(temp_db):
+    body = {"subject": 7, "task": "imagined", "trial_no": 3}
+    r = client.post("/predict/recorded", json=body)
+    assert r.status_code == 201
+    saved = r.json()
+    rows = client.get("/history", params={"subject": 7, "source": "api"}).json()
+    assert len(rows) == 1
+    assert rows[0]["prediction_id"] == saved["prediction_id"]
+    assert (rows[0]["run"], rows[0]["trial_no"]) == (12, 3)
+    assert rows[0]["predicted_hand"] == saved["label"]
+    assert rows[0]["true_hand"] == saved["true_hand"]
+    accuracy = client.get("/history/accuracy", params={"source": "api"}).json()
+    assert accuracy[0]["accuracy"] == float(saved["label"] == saved["true_hand"])
+
+
+def test_history_starts_empty_and_plain_predict_is_not_stored(temp_db, synthetic_model):
+    test_x, _ = synthetic_model
+    assert post(test_x).status_code == 200
+    assert client.get("/history").json() == []
+
+
+@pytest.mark.parametrize("change, status", [
+    ({"trial_no": 0}, 422), ({"trial_no": 99}, 404), ({"subject": 999}, 404)])
+def test_recorded_rejects_bad_requests(temp_db, change, status):
+    body = {"subject": 7, "task": "imagined", "trial_no": 1} | change
+    assert client.post("/predict/recorded", json=body).status_code == status
+
+
+def test_history_rejects_bad_filters(temp_db):
+    assert client.get("/history", params={"limit": 0}).status_code == 422
+    assert client.get("/history", params={"source": "made up"}).status_code == 422

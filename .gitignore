@@ -7,3 +7,7 @@ __pycache__/
 journal/
 .claude/
 CLAUDE.md
+
+# Local prediction history (built by the app or scripts/build_database.py)
+*.db
+*.db-journal
