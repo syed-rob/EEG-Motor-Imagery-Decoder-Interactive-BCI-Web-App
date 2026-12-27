@@ -9,7 +9,7 @@ import pytest
 
 from eeg_bci.decoder import (
     accuracy, chance_threshold, covariance, crop, cross_val_predict,
-    csp_features, fit_csp, fit_decoder, leave_one_run_out, predict,
+    csp_features, fit_csp, fit_decoder, fit_lda, leave_one_run_out, predict,
     repeated_cv_accuracy, stratified_folds,
 )
 
@@ -52,6 +52,23 @@ def test_features_shape():
     trials, labels = synthetic()
     filters, _, _ = fit_csp(trials, labels, n_filters=4)
     assert csp_features(trials, filters).shape == (60, 4)
+
+
+def test_csp_features_stay_finite_for_a_silent_signal():
+    trials = np.random.default_rng(5).standard_normal((3, 2, 100))
+    trials[0] = 0.0       # every channel silent
+    trials[1, 0] = 0.0    # one channel silent
+    assert np.isfinite(csp_features(trials, np.eye(2))).all()
+
+
+def test_lda_matches_a_hand_calculation():
+    # Class means 1 and 6; squared residuals sum to 2 + 8 = 10. With N - 2 = 4
+    # degrees of freedom the pooled variance is 2.5, so w = (6 - 1) / 2.5 = 2.
+    # The line sits halfway between the means, at 3.5, so b = -2 * 3.5 = -7.
+    features = np.array([[0.0], [1], [2], [4], [6], [8]])
+    w, b = fit_lda(features, ["left"] * 3 + ["right"] * 3, shrinkage=0)
+    assert w == pytest.approx([2.0])
+    assert b == pytest.approx(-7.0)
 
 
 def test_decoder_separates_easy_classes():

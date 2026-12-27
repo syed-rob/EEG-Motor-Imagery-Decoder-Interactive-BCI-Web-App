@@ -111,7 +111,7 @@ def fit_csp(trials, labels, n_filters=DEFAULT_N_FILTERS, shrinkage=0.1):
 def csp_features(trials, filters):
     """Band power of each CSP signal: log of its share of the total variance."""
     z = np.einsum("fc,nct->nft", filters, trials)
-    var = z.var(axis=-1)
+    var = np.maximum(z.var(axis=-1), 1e-12)      # a silent signal must not give log(0)
     return np.log(var / var.sum(axis=1, keepdims=True))
 
 
@@ -123,8 +123,10 @@ def fit_lda(features, labels, shrinkage=0.05):
     labels = np.asarray(labels)
     x0, x1 = features[labels == "left"], features[labels == "right"]
     m0, m1 = x0.mean(axis=0), x1.mean(axis=0)
-    pooled = np.cov(np.vstack([x0 - m0, x1 - m1]).T, bias=False)
-    pooled = _shrink(np.atleast_2d(pooled), shrinkage)
+    residuals = np.vstack([x0 - m0, x1 - m1])
+    # Two class means were estimated, so N - 2 degrees of freedom remain.
+    pooled = residuals.T @ residuals / max(len(residuals) - 2, 1)
+    pooled = _shrink(pooled, shrinkage)
     w = np.linalg.solve(pooled, m1 - m0)
     b = -w @ (m0 + m1) / 2 + np.log(len(x1) / len(x0))
     return w, b
