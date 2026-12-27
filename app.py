@@ -573,7 +573,8 @@ if tab_board.open:
                       annotation_position="right", annotation_yshift=9)
         fig.update_layout(barmode="group", scattermode="group", height=440,
                           yaxis=dict(tickformat=".0%", range=[0, 1]),
-                          margin=dict(t=10, r=110), legend=dict(orientation="h", y=1.15))
+                          margin=dict(t=10, r=110),
+                          legend=dict(orientation="h", yanchor="bottom", y=1.02))
         fig.update_annotations(align="left")
         st.plotly_chart(fig, width="stretch")
 
