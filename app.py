@@ -209,7 +209,7 @@ def single_trial_figure(subject, condition, index):
     ax.text(0.03, ax.get_ylim()[1], " cue", va="top", fontsize=9)
     ax.set_xlabel("Seconds from cue")
     ax.set_ylabel("mu power change (%)")
-    ax.legend(fontsize=8, loc="lower left")
+    ax.legend(fontsize=8, loc="lower left", bbox_to_anchor=(0, 1), ncol=2, frameon=False)
     fig.tight_layout()
     return fig
 
@@ -319,10 +319,10 @@ if tab_game.open:
             r1.metric("Truth", f"{truth} hand")
             r2.metric("Your guess", f"{state.guess} hand",
                       "correct" if state.guess == truth else "wrong",
-                      delta_color="normal" if state.guess == truth else "inverse")
+                      delta_color="normal" if state.guess == truth else "inverse", delta_arrow="off")
             r3.metric("Decoder's guess", f"{model_guess} hand",
                       "correct" if model_guess == truth else "wrong",
-                      delta_color="normal" if model_guess == truth else "inverse")
+                      delta_color="normal" if model_guess == truth else "inverse", delta_arrow="off")
             st.caption(
                 f"The decoder put a **{p_right[i]:.0%}** chance on *right hand* for this "
                 "trial. That probability is calibrated: across all subjects, when it says "
@@ -451,7 +451,8 @@ if tab_movie.open:
             frames.append(go.Frame(name=f"{ft:.2f}",
                                    data=[scalp_heatmap(erd[:, idx], xy, zmax,
                                                        "power vs<br>baseline (%)")]))
-        fig = go.Figure(data=[frames[0].data[0]], frames=frames)
+        first = int(np.argmin(np.abs(frame_times - 1.5)))   # open mid-response, not before the cue
+        fig = go.Figure(data=[frames[first].data[0]], frames=frames)
         head_outline(fig)
         c34 = [channels.index("C3"), channels.index("C4")]
         fig.add_trace(go.Scatter(x=xy[:, 0], y=xy[:, 1], mode="markers",
@@ -463,15 +464,18 @@ if tab_movie.open:
                                  hoverinfo="skip", showlegend=False))
         square_axes(fig)
         fig.update_layout(
-            height=560, margin=dict(l=0, r=0, t=10, b=0),
-            updatemenus=[dict(type="buttons", x=0.05, y=0, xanchor="right", yanchor="top",
+            height=580, margin=dict(l=0, r=0, t=10, b=0),
+            updatemenus=[dict(type="buttons", direction="left", x=0, y=0, xanchor="left",
+                              yanchor="top", pad=dict(t=45),
                               buttons=[dict(label="Play", method="animate",
-                                            args=[None, dict(frame=dict(duration=400, redraw=True),
+                                            args=[None, dict(mode="immediate",
+                                                             frame=dict(duration=400, redraw=True),
                                                              transition=dict(duration=0),
                                                              fromcurrent=True)]),
                                        dict(label="Pause", method="animate",
                                             args=[[None], dict(mode="immediate")])])],
-            sliders=[dict(currentvalue=dict(prefix="Time from cue: ", suffix=" s"), pad=dict(t=30),
+            sliders=[dict(active=first, x=0.2, len=0.8,
+                          currentvalue=dict(prefix="Time from cue: ", suffix=" s"), pad=dict(t=30),
                           steps=[dict(label=f.name, method="animate",
                                       args=[[f.name], dict(mode="immediate",
                                                            frame=dict(duration=0, redraw=True))])
@@ -521,7 +525,7 @@ if tab_trials.open:
         p1.metric("True movement", f"{labels[pick]} hand")
         p2.metric("Predicted movement", f"{default_preds[pick]} hand",
                   "correct" if correct[pick] else "wrong",
-                  delta_color="normal" if correct[pick] else "inverse")
+                  delta_color="normal" if correct[pick] else "inverse", delta_arrow="off")
         p3.metric("Decoder score", f"{default_scores[pick]:+.2f}")
         p4.metric("Calibrated P(right hand)", f"{p_right[pick]:.0%}")
 
@@ -560,17 +564,17 @@ if tab_board.open:
                             line=dict(color=color, width=2)),
                 hovertemplate="%{x}: %{y:.1%} on a new run<extra></extra>"))
         fig.add_hline(y=0.5, line_dash="dot", line_color="gray",
-                      annotation_text="coin flip (50%)", annotation_position="bottom right")
+                      annotation_text="coin flip:<br>50%", annotation_position="right")
         fig.add_hline(y=threshold, line_dash="dash", line_color="#666",
-                      annotation_text=f"better than chance, p<0.05: {threshold:.1%}",
-                      annotation_position="top right")
+                      annotation_text=f"beats chance<br>(p<0.05): {threshold:.1%}",
+                      annotation_position="right", annotation_yshift=-7)
         fig.add_hline(y=corrected, line_color="#222", line_width=1,
-                      annotation_text=f"still better after correcting for {len(rows)} tests: "
-                                      f"{corrected:.1%}",
-                      annotation_position="top left")
+                      annotation_text=f"corrected for<br>{len(rows)} tests: {corrected:.1%}",
+                      annotation_position="right", annotation_yshift=9)
         fig.update_layout(barmode="group", scattermode="group", height=440,
                           yaxis=dict(tickformat=".0%", range=[0, 1]),
-                          margin=dict(t=10), legend=dict(orientation="h", y=1.15))
+                          margin=dict(t=10, r=110), legend=dict(orientation="h", y=1.15))
+        fig.update_annotations(align="left")
         st.plotly_chart(fig, width="stretch")
 
         def verdict(acc):
@@ -647,7 +651,10 @@ if tab_history.open:
                   "decoder correct": bool(r["correct"]), "P(right)": f"{r['p_right']:.0%}",
                   "player": r["player_guess"] or ""} for r in found],
                 hide_index=True, width="stretch")
-            st.caption(f"Newest {len(found)} matching predictions (200 at most).")
+            st.caption(
+                f"Newest {len(found)} matching predictions (200 at most). P(right) is calibrated "
+                "separately from the guess, so when the decoder is unsure (near 50%) the two "
+                "can point to different hands.")
         else:
             st.info("No predictions match these filters yet.")
 

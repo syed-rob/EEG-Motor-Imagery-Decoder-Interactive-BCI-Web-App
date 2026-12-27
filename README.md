@@ -4,13 +4,59 @@
 
 **Live app: https://mind-to-motion.streamlit.app**
 
-A personal project: EEG motor-imagery analysis and brain-computer interface demo (PhysioNet
-eegmmidb, subjects S001–S010, runs 3/4/7/8/11/12). The EDF recordings are in
-`data/` (60 files, about 2.6 MB each, 154 MB total), so the app needs no downloads.
+*Can a computer tell which hand someone is imagining moving, from one 2-second brainwave
+recording?* This project is a brain-computer interface you can play against: a decoder written
+from scratch in NumPy, served through a web app, a REST API and a SQL database.
 
-## What this program does
+## Highlights
 
-*Can a computer tell which hand someone is imagining moving, from one 2-second EEG trial?*
+- **Decoder built from the math up.** Common Spatial Patterns, linear discriminant analysis and
+  confidence calibration are my own NumPy code. It reaches **90% and 96%** on the two people whose
+  imagined movements decode best, and averages 61.7% over all 10.
+- **Honest evaluation.** Every accuracy is measured on trials the decoder never trained on, with
+  repeated and nested cross-validation, a held-out recording run and a shuffled-label control.
+- **Interactive web app** with a guess-the-hand game, live retraining and animated scalp maps.
+- **REST API** (FastAPI) with input validation and automatic docs.
+- **SQL database** (SQLite) of 900+ predictions in three linked tables.
+- **AI agent** that can check the published accuracies against the raw recordings, with code that
+  refuses any report its measurements contradict.
+- **95 automated tests**, plus a script that recomputes all 20 published accuracies from the recordings.
+
+**Built with** Python, NumPy, SciPy, SQLite, FastAPI, Streamlit, Plotly, Matplotlib, MNE,
+the Claude API and pytest.
+
+| Guess the hand, then see the decoder's answer | Watch the brain respond |
+|---|---|
+| ![The game: brain activity from one trial, with the player's and the decoder's guesses](figures/app_game.png) | ![Animated scalp map of beta power](figures/app_movie.png) |
+| **Compare all 10 volunteers** | **Browse every prediction, straight from SQL** |
+| ![Leaderboard of decoding accuracy per volunteer](figures/app_leaderboard.png) | ![Prediction history table with filters](figures/app_history.png) |
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    EDF[("60 EEG recordings<br>data/")] --> LOAD["Load and filter<br>loading.py, erd.py"]
+    LOAD --> DEC["Decoder: CSP + LDA<br>decoder.py"]
+    DEC --> APP["Web app<br>app.py"]
+    DEC --> API["REST API<br>api.py"]
+    APP <--> DB[("SQLite<br>history.py")]
+    API <--> DB
+    EDF --> AUDIT["Accuracy checks<br>audit.py"]
+    DB --> AUDIT
+    AUDIT <--> AGENT["AI agent<br>agent.py"]
+```
+
+| Folder | What's in it |
+|---|---|
+| `eeg_bci/` | The library: loading, filtering, decoder, scalp maps, database, checks and agent |
+| `scripts/` | Command-line tools that reproduce every number and figure here |
+| `tests/` | 95 tests |
+| `docs/` | [How the code works](docs/how_it_works.md), step by step in plain language |
+
+**Try it:** play with the [live app](https://mind-to-motion.streamlit.app), or
+[run it on your own computer](#run-it-on-your-own-computer).
+
+## The science in one paragraph
 
 When you move a hand, or only imagine moving it, the 8–30 Hz "mu" and "beta" rhythms
 over the opposite side of the brain get weaker for a moment (event-related
@@ -26,7 +72,8 @@ works the same way when it moves a cursor for someone who is paralysed.
 target appears on the left or right of a screen, and the volunteer opens and closes that
 fist (runs 3, 7, 11: **real** movement) or only imagines doing it (runs 4, 8, 12:
 **imagined**). This repo uses subjects S001–S010: 3 runs × 15 trials = 45 trials per
-subject and task, about 22 per hand.
+subject and task, about 22 per hand. The recordings are in `data/`
+(60 files, 154 MB), so nothing needs downloading.
 
 ## How the decoder works
 
@@ -65,12 +112,9 @@ Steps 4–6 are always fit on training trials only and scored on held-out trials
 - **History**: browse and filter the predictions stored in the SQLite database,
   with accuracy per volunteer computed in SQL.
 
-The decoder (`eeg_bci/decoder.py`) is Common Spatial Patterns + log band power
-+ linear discriminant analysis, written in NumPy. Every accuracy is measured on
-trials the decoder never trained on, the same way in every tab: the mean of 10
-random 5-fold splits, plus train-on-two-runs, test-on-the-third. Its
-confidence is Platt-calibrated inside the training data, so when it says 70%,
-it is right about 70% of the time.
+Every tab measures accuracy the same way: the mean of 10 random 5-fold splits, plus
+training on two recording runs and testing on the third. The confidence is Platt-calibrated
+inside the training data, so when the decoder says 70%, it is right about 70% of the time.
 
 ## The inference API (`api.py`)
 
@@ -237,7 +281,7 @@ I planned four ways to check the model before building it. Here is each one and 
 
 ## Run it on your own computer
 
-You need Python 3.10 or newer and git.
+You need Python 3.12 or newer and git.
 
 ```
 git clone https://github.com/syed-rob/EEG-Motor-Imagery-Decoder-Interactive-BCI-Web-App.git
@@ -268,10 +312,13 @@ known answers; a few run the real pipeline on S007's recordings. The database te
 temporary file, and the agent tests use a scripted stand-in for the AI model, so they are
 free and offline.
 
-## Deploy on Streamlit Community Cloud
+<details>
+<summary>Deploy your own copy on Streamlit Community Cloud</summary>
 
 1. Go to https://share.streamlit.io and sign in with GitHub.
 2. Click **Create app** → **Deploy a public app from GitHub**.
 3. Repository: `syed-rob/EEG-Motor-Imagery-Decoder-Interactive-BCI-Web-App`, branch: `main`, main file: `app.py`.
 4. Under **Advanced settings**, pick the newest Python version offered.
 5. Click **Deploy**.
+
+</details>
