@@ -1,5 +1,7 @@
 # EEG Motor-Imagery Decoder & Interactive BCI Web App
 
+[![tests](https://github.com/syed-rob/EEG-Motor-Imagery-Decoder-Interactive-BCI-Web-App/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/syed-rob/EEG-Motor-Imagery-Decoder-Interactive-BCI-Web-App/actions/workflows/tests.yml)
+
 ![EEG Motor-Imagery Decoder & Interactive BCI Web App](figures/cover.png)
 
 **Live app: https://mind-to-motion.streamlit.app**
@@ -20,7 +22,8 @@ from scratch in NumPy, served through a web app, a REST API and a SQL database.
 - **SQL database** (SQLite) of 900+ predictions in three linked tables.
 - **AI agent** that can check the published accuracies against the raw recordings, with code that
   refuses any report its measurements contradict.
-- **95 automated tests**, plus a script that recomputes all 20 published accuracies from the recordings.
+- **97 automated tests**, plus a script that recomputes all 20 published accuracies from the
+  recordings. GitHub runs both on every change.
 
 **Built with** Python, NumPy, SciPy, SQLite, FastAPI, Streamlit, Plotly, Matplotlib, MNE,
 the Claude API and pytest.
@@ -55,7 +58,7 @@ flowchart TD
 |---|---|
 | `eeg_bci/` | The library: loading, filtering, decoder, scalp maps, database, checks and agent |
 | `scripts/` | Command-line tools that reproduce every number and figure here |
-| `tests/` | 95 tests |
+| `tests/` | 97 tests |
 | `docs/` | [How the code works](docs/how_it_works.md), step by step in plain language |
 
 **Try it:** play with the [live app](https://mind-to-motion.streamlit.app), or
@@ -119,7 +122,8 @@ Steps 4–6 are always fit on training trials only and scored on held-out trials
 
 Every tab measures accuracy the same way: the mean of 10 random 5-fold splits, plus
 training on two recording runs and testing on the third. The confidence is Platt-calibrated
-inside the training data, so when the decoder says 70%, it is right about 70% of the time.
+inside the training data. In cross-validation, guesses it calls 50-60% sure are right 54% of the
+time, and guesses it calls at least 80% sure are right 91% of the time.
 
 ## The inference API (`api.py`)
 
@@ -156,7 +160,10 @@ There is one decoder per subject and task. Each is fitted on the first two
 recording runs only, and `/example` serves trials from the third, so the API
 always predicts trials the decoder never trained on. On S002 imagined, it gets
 12 of 15 held-out trials right. Confidence uses Platt scaling fitted on
-out-of-fold scores of the training trials, the same as in the app.
+out-of-fold scores of the training trials, the same as in the app. On the held-out run it
+is still too confident: guesses it calls at least 80% sure are right 74% of the time
+(35 of 47). `scripts/check_calibration.py` measures this and an alternative, and
+[docs §4](docs/how_it_works.md) explains the choice.
 
 ## The prediction history (`eeg_bci/history.py`)
 
@@ -241,10 +248,10 @@ trains on two recording runs and tests on the third. Chance is 50%. ★ = above 
 | S003 | 53.8% [44-62] | 56% | 58.7% [49-64] | 58% |
 | S004 | 49.6% [44-58] | 58% | 54.4% [40-62] | 56% |
 | S005 | 51.3% [40-67] | 51% | 62.7% [56-73] | 62% |
-| S006 | 44.7% [31-56] | 47% | 34.9% [27-40] | 47% |
+| S006 | 44.7% [31-56] | 47% | 35.1% [27-40] | 47% |
 | S007 | 86.2% [78-91] ★★ | 84% | 96.0% [93-98] ★★ | 89% |
 | S008 | 39.1% [31-47] | 51% | 53.6% [44-60] | 64% |
-| S009 | 43.3% [33-56] | 42% | 30.7% [18-42] | 38% |
+| S009 | 43.3% [33-56] | 42% | 30.4% [18-40] | 38% |
 | S010 | 75.6% [69-84] ★★ | 69% | 63.3% [56-73] | 64% |
 | **Mean** | **55.3%** | | **61.7%** | |
 
@@ -259,7 +266,7 @@ the "BCI inefficiency" reported in the literature.
 - **Real movement did not decode better than imagined, contrary to my hypothesis.**
   Real movement gives a *stronger* ERD, but on both hemispheres at once, so there is
   less left-vs-right difference to decode. Imagery gives a weaker but one-sided drop
-  (61.7% vs 55.3%; the difference is not significant, Wilcoxon p = 0.32).
+  (61.7% vs 55.3%; the difference is not significant, Wilcoxon p = 0.28).
 - **Below-chance scores (S006, S009 imagined) are not a bug.** With shuffled labels
   the pipeline scores 52% ± 8%, so it has no built-in bias. These subjects' decoders
   fit their training trials (~90%) but not new ones. That is overfitting with 64
@@ -306,13 +313,14 @@ Then:
 | Check the published accuracies (no AI) | `.venv/bin/python scripts/accuracy_agent.py --no-ai` | ~15 s |
 | Decoding table and figure above | `.venv/bin/python scripts/decode_all.py` | ~10 s |
 | Motor-strip-only check | `.venv/bin/python scripts/channel_check.py` | ~15 s |
+| Is the confidence honest on a new recording? | `.venv/bin/python scripts/check_calibration.py` | ~5 s |
 | ERD curves at C3/C4 for one subject | `.venv/bin/python scripts/plot_erd.py 2 mu` | a few s |
 
 On Windows, use `.venv\Scripts\python` instead of `.venv/bin/python`.
 
 ## Tests
 
-`.venv/bin/python -m pytest` runs 95 tests, about 10 s. Most use synthetic data with
+`.venv/bin/python -m pytest` runs 97 tests, about 10 s. Most use synthetic data with
 known answers; a few run the real pipeline on S007's recordings. The database tests use a
 temporary file, and the agent tests use a scripted stand-in for the AI model, so they are
 free and offline.

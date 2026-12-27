@@ -325,8 +325,8 @@ if tab_game.open:
                       delta_color="normal" if model_guess == truth else "inverse", delta_arrow="off")
             st.caption(
                 f"The decoder put a **{p_right[i]:.0%}** chance on *right hand* for this "
-                "trial. That probability is calibrated: across all subjects, when it says "
-                "around 70%, it is right about 70% of the time. The decoder never saw this "
+                "trial. That probability is calibrated: across all subjects, guesses it is "
+                "at least 80% sure of are right about 90% of the time. The decoder never saw this "
                 "trial while training (5-fold cross-validation).")
             if st.button("Next trial", type="primary"):
                 deal()

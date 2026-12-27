@@ -167,7 +167,24 @@ far too confident. Across all 900 trials, guesses that this would call "100% sur
 78% of the time. `fit_platt` fits `P(right) = 1 / (1 + exp(−(a·score + b)))` by logistic
 regression (Platt scaling) on scores from an *inner* cross-validation inside each training set,
 so the test trials are never used. Afterwards, guesses it calls 50-60% sure are right 54% of the
-time, 60-70% → 61%, 70-80% → 67%, 80-90% → 90% and 90%+ → 92%.
+time, 60-70% → 61%, 70-80% → 64%, 80-90% → 91% and 90%+ → 92%.
+
+**Does the confidence hold up on a new recording?** (`scripts/check_calibration.py`) The numbers
+above come from shuffled folds, where training and test trials share recording runs. The API faces
+a harder case: it trains on two runs and predicts the third. Over those 300 held-out trials:
+
+| How scores become probabilities | Accuracy | Mean confidence | Calibration gap | Brier score | At least 80% sure |
+|---|---|---|---|---|---|
+| Raw LDA score | 62.0% | 87.8% | 0.269 | 0.295 | 150 of 220 right |
+| Platt on shuffled folds (used) | 65.7% | 63.3% | 0.085 | 0.231 | 35 of 47 right |
+| Platt run by run | 60.7% | 57.6% | 0.035 | 0.230 | 12 of 13 right |
+
+The gap is the average distance between stated confidence and actual accuracy. Platt scaling removes
+most of it, but the API is still overconfident when it is very sure: about 90% stated against 74%
+right. Fitting Platt on scores from one training run predicting the other closes more of the gap.
+But each of those decoders learns from only 15 trials, so it is confident far less often, and it got
+fewer trials right here. The Brier score, which rewards both accuracy and honest confidence, is the
+same for both. That is no clear improvement on 300 trials, so the API keeps the shuffled folds.
 
 **Honest self-tuning, `nested_cv`.** Picking the best slider settings by hand and reporting their
 accuracy is optimistic, because the same trials choose the settings and score them. `nested_cv`
@@ -257,13 +274,13 @@ filters. Chance is 50%.
 | S005 | real | 56% | 0.276 | 51.3% [40-67] | 51% |
 | S005 | imagined | 69% | 0.008 | 62.7% [56-73] | 62% |
 | S006 | real | 53% | 0.383 | 44.7% [31-56] | 47% |
-| S006 | imagined | 36% | 0.982 | 34.9% [27-40] | 47% |
+| S006 | imagined | 36% | 0.982 | 35.1% [27-40] | 47% |
 | S007 | real | 87% | <0.001 | **86.2%** [78-91] ★★ | 84% |
 | S007 | imagined | 96% | <0.001 | **96.0%** [93-98] ★★ | 89% |
 | S008 | real | 40% | 0.932 | 39.1% [31-47] | 51% |
 | S008 | imagined | 49% | 0.617 | 53.6% [44-60] | 64% |
 | S009 | real | 38% | 0.964 | 43.3% [33-56] | 42% |
-| S009 | imagined | 40% | 0.932 | 30.7% [18-42] | 38% |
+| S009 | imagined | 40% | 0.932 | 30.4% [18-40] | 38% |
 | S010 | real | 84% | <0.001 | **75.6%** [69-84] ★★ | 69% |
 | S010 | imagined | 62% | 0.068 | 63.3% [56-73] | 64% |
 
@@ -292,7 +309,7 @@ For the ERD itself that is true. For S002, real movement weakens the rhythm by 6
 23-61% for imagery (Section 3). Across all 10 volunteers, mu at the Laplacian C3/C4 drops by about
 24% on average for real movement versus 12% for imagery. For *decoding left vs right*, it is the
 other way round: real 55.3% vs imagined 61.7% on average (the difference is not significant,
-paired Wilcoxon p = 0.32).
+paired Wilcoxon p = 0.28).
 
 The reason is in the ERD numbers. Real movement weakens the rhythm **on both sides of the brain
 at once**. Averaged over the 10 volunteers, the drop on the side opposite the hand is only about
@@ -306,7 +323,7 @@ and movement artifacts that look similar for either hand (not tested here).
 
 ### Why are some scores *below* 50%?
 
-S006 imagined (35%) and S009 imagined (31%) are well below chance, which looks like a bug at
+S006 imagined (35%) and S009 imagined (30%) are well below chance, which looks like a bug at
 first. Two checks say it isn't:
 
 - **No built-in bias.** Shuffling the left/right labels 200 times and re-running cross-validation
@@ -338,7 +355,7 @@ about 15 s):
 | S007 real | 86.2% | **88.9%** | 61.3% |
 | S010 real | 75.6% | **80.7%** | 59.8% |
 | Mean, imagined | 61.7% | 61.8% | 59.9% |
-| Mean, real | 55.3% | 60.5% | 58.6% |
+| Mean, real | 55.3% | 60.5% | 58.7% |
 
 - **The motor strip alone is enough.** For every well-decoded result it does as well as all 64
   electrodes (88-92%), so the decoder doesn't *need* anything from the back of the head.
@@ -365,12 +382,12 @@ about 15 s):
 
 You can't check ERD or CSP on real brains, because nobody knows the true answer. So the tests build
 **synthetic data where the answer is known by hand**. `.venv/bin/python -m pytest` runs all
-**48 tests** (about 2 s).
+**97 tests** (about 10 s). The table covers the core library.
 
 | File | Tests | What they check |
 |---|---|---|
 | `test_erd.py` | 20 | A 10 Hz sine whose amplitude halves at the cue gives **−75%** ERD, no change gives **0%**, and amplitude ×1.5 gives **+125%**. The baseline averages to exactly 0. Per-trial and pooled ERD agree, and pooled = the baseline-weighted mean of per-trial. Flat electrodes give NaN with a warning, but weak real ones don't. The 8-13 Hz filter keeps 10 Hz and removes 2 Hz and 40 Hz without distorting ERD. `smooth` is correct at the edges. Trailing (`causal=True`) smoothing equals the mean of past samples, and unlike centred smoothing it shows no ERD before the cue. |
-| `test_decoder.py` | 18 | On fake trials where channel 0 is loud for left and channel 1 for right, CSP's extreme filters land on exactly those channels, and the decoder scores > 90%. With shuffled labels it stays near chance. Folds keep the left/right mix. Covariances have trace 1. Cropping, the chance thresholds (64.4% and 73.3% for 45 trials), repeated CV and leave-one-run-out work. Platt scaling recovers a known logistic curve and stays finite when classes separate perfectly. Calibrated probabilities are confident on easy data and close to 50/50 with shuffled labels (the old raw-score confidence fails this). Nested CV picks the band that carries the signal in every fold, and stays below the chance threshold when no setting has signal. |
+| `test_decoder.py` | 20 | On fake trials where channel 0 is loud for left and channel 1 for right, CSP's extreme filters land on exactly those channels, and the decoder scores > 90%. With shuffled labels it stays near chance. Folds keep the left/right mix. Covariances have trace 1. LDA matches a worked example solved by hand, and a silent signal gives finite features. Cropping, the chance thresholds (64.4% and 73.3% for 45 trials), repeated CV and leave-one-run-out work. Platt scaling recovers a known logistic curve and stays finite when classes separate perfectly. Calibrated probabilities are confident on easy data and close to 50/50 with shuffled labels (the old raw-score confidence fails this). Nested CV picks the band that carries the signal in every fold, and stays below the chance threshold when no setting has signal. |
 | `test_loading.py` | 4 | `cut_trials` gives the right shapes and labels, takes the right samples (cue at t = 0), and drops cues too close to either edge while keeping a window that exactly fits. |
 | `test_spatial.py` | 2 | Activity shared by all electrodes cancels in the Laplacian; activity only at C3 survives and does not leak into C4. |
 | `test_scalp.py` | 4 | The flat-head layout puts C3 left of C4, Fz in front of Pz and Cz in the middle. The 10-20 ring lands on radius 1, C3/C4/Fz/Pz land halfway out, and a channel's position doesn't depend on the other channels in the list. Interpolating a linear field gives that field back, also when one electrode is NaN. |
