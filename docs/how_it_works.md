@@ -200,7 +200,8 @@ the animated "brain movie" of ERD.
 Every accuracy in the app is measured the same way as Section 7: the mean of 10 random 5-fold
 splits, plus train-on-two-runs, test-on-the-third. The game and the trial-by-trial view need one
 prediction per trial, so they use the first of those splits (seed 0). Only the open tab runs
-(`st.tabs(..., on_change="rerun")`), so the slow leaderboard doesn't delay the first page.
+(`st.tabs(..., on_change="rerun")`), so a slow tab doesn't delay the first page. The leaderboard and
+the history load saved results instead of retraining 20 decoders for every new server.
 
 The app has six tabs. All but the last two use the volunteer and task chosen in the sidebar:
 

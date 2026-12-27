@@ -6,6 +6,7 @@ On Streamlit Community Cloud, set the main file to app.py.
 All EEG comes from the EDF files in the repo's data/ folder (PhysioNet
 eegmmidb, subjects S001-S010), so nothing is downloaded at runtime.
 """
+import csv
 import sqlite3
 import warnings
 
@@ -114,20 +115,17 @@ def csp_patterns(subject, condition, band, window, n_filters):
     return model["patterns"], model["eigenvalues"]
 
 
-@st.cache_data(show_spinner="Scoring every subject (first time only, about 15 s)...")
+@st.cache_data
 def leaderboard():
-    """Default-settings accuracy for every subject and task."""
-    rows = []
-    for s in SUBJECTS:
-        for condition in CONDITIONS:
-            per_run, times, _, _ = load_runs(s, CONDITIONS[condition], DEFAULT_BAND)
-            trials = np.concatenate([t for t, _ in per_run])
-            labels = np.concatenate([l for _, l in per_run])
-            run_of = np.concatenate([np.full(len(l), r) for r, (_, l) in enumerate(per_run)])
-            rows.append({"subject": f"S{s:03d}", "condition": condition, "trials": len(labels),
-                         **scores_for(trials, labels, times, run_of,
-                                      DEFAULT_WINDOW, DEFAULT_N_FILTERS)})
-    return rows
+    """Default-settings accuracy for every subject and task, saved by
+    scripts/decode_all.py (scoring everyone live takes over a minute on the
+    server). scripts/accuracy_agent.py checks the file against the recordings."""
+    names = {task: condition for condition, task in TASK_KEYS.items()}
+    with open(DATA_DIR.parent / "figures" / "decoding_results.csv", newline="") as f:
+        return [{"subject": r["subject"], "condition": names[r["condition"]],
+                 "trials": int(r["n"]), "cv_mean": float(r["cv_mean"]),
+                 "cv_low": float(r["cv_min"]), "cv_high": float(r["cv_max"]),
+                 "run_out": float(r["run_out"])} for r in csv.DictReader(f)]
 
 
 @st.cache_data
