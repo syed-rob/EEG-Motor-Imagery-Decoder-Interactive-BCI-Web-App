@@ -25,16 +25,21 @@ from scratch in NumPy, served through a web app, a REST API and a SQL database.
 **Built with** Python, NumPy, SciPy, SQLite, FastAPI, Streamlit, Plotly, Matplotlib, MNE,
 the Claude API and pytest.
 
-| Guess the hand, then see the decoder's answer | Watch the brain respond |
-|---|---|
-| ![The game: brain activity from one trial, with the player's and the decoder's guesses](figures/app_game.png) | ![Animated scalp map of beta power](figures/app_movie.png) |
-| **Compare all 10 volunteers** | **Browse every prediction, straight from SQL** |
-| ![Leaderboard of decoding accuracy per volunteer](figures/app_leaderboard.png) | ![Prediction history table with filters](figures/app_history.png) |
+<table>
+  <tr>
+    <td width="50%" valign="top"><b>Guess the hand, then see the decoder's answer</b><br><img src="figures/app_game.png" alt="The game: brain activity from one trial, with the player's and the decoder's guesses"></td>
+    <td width="50%" valign="top"><b>Watch the brain respond</b><br><img src="figures/app_movie.png" alt="Animated scalp map of beta power"></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><b>Compare all 10 volunteers</b><br><img src="figures/app_leaderboard.png" alt="Leaderboard of decoding accuracy per volunteer"></td>
+    <td width="50%" valign="top"><b>Browse the predictions, straight from SQL</b><br><img src="figures/app_history.png" alt="Prediction history table with filters"></td>
+  </tr>
+</table>
 
 ## How it fits together
 
 ```mermaid
-flowchart LR
+flowchart TD
     EDF[("60 EEG recordings<br>data/")] --> LOAD["Load and filter<br>loading.py, erd.py"]
     LOAD --> DEC["Decoder: CSP + LDA<br>decoder.py"]
     DEC --> APP["Web app<br>app.py"]
