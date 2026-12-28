@@ -424,10 +424,11 @@ SQL text, which prevents SQL injection.
 `audit.py` holds the checks, and there is no AI in it. The most important one retrains the decoder from the
 EDF files and compares the result with the README and the CSV, allowing only for rounding.
 
-`agent.py` lets an AI model use those checks as *tools*. It is a loop: send the conversation and the list
-of tools to the model, run the tools it asks for on this computer, add the results to the conversation, and
-repeat until it hands in a report. What makes it an agent, not a script, is that the model decides which
-checks to run next based on what it has seen so far.
+`agent.py` lets an AI model use those four checks as *tools*, plus a fifth, `submit_report`, that hands
+in the result. It is a loop: send the conversation and the list of tools to the model, run the tools it
+asks for on this computer, add the results to the conversation, and repeat until it hands in a report.
+What makes it an agent, not a script, is that the model decides which checks to run next based on what it
+has seen so far.
 
 **Why the model isn't trusted with the numbers.** Language models can state wrong things confidently. So
 `submit_report` compares each verdict with what `recompute_accuracy` measured, and refuses the report if

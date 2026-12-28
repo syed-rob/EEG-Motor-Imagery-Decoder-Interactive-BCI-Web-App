@@ -1,4 +1,4 @@
-"""Step 2: event-related desynchronization (ERD), written by hand.
+"""Step 2: event-related desynchronization (ERD), written directly in NumPy.
 
 ERD% = (power during task - baseline power) / baseline power * 100
 

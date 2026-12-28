@@ -1,4 +1,4 @@
-"""Small Laplacian spatial filter, written by hand.
+"""Small Laplacian spatial filter, written directly in NumPy.
 
 Each scalp electrode picks up activity from a wide area of cortex, and the
 same far-away activity shows up on C3 and C4 alike. Subtracting the average

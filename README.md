@@ -13,8 +13,9 @@ from scratch in NumPy, served through a web app, a REST API and a SQL database.
 ## Highlights
 
 - **Decoder built from the math up.** Common Spatial Patterns, linear discriminant analysis and
-  confidence calibration are my own NumPy code. It reaches **90% and 96%** on the two people whose
-  imagined movements decode best, and averages 61.7% over all 10.
+  confidence calibration are written directly in NumPy, not taken from a machine-learning
+  library. It reaches **90% and 96%** on the two people whose imagined movements decode best,
+  and averages 61.7% over all 10.
 - **Honest evaluation.** Every accuracy is measured on trials the decoder never trained on, with
   repeated and nested cross-validation, a held-out recording run and a shuffled-label control.
 - **Interactive web app** with a guess-the-hand game, live retraining and animated scalp maps.
@@ -26,7 +27,8 @@ from scratch in NumPy, served through a web app, a REST API and a SQL database.
   recordings. GitHub runs both on every change.
 
 **Built with** Python, NumPy, SciPy, SQLite, FastAPI, Streamlit, Plotly, Matplotlib, MNE,
-the Claude API and pytest.
+the Claude API and pytest. I directed, reviewed and tested the work, and
+[Claude Code](#how-i-used-claude-code) helped write the code.
 
 <table>
   <tr>
@@ -85,7 +87,7 @@ subject and task, about 22 per hand. The recordings are in `data/`
 
 ## How the decoder works
 
-The ERD measurement, CSP and the classifier are my own NumPy code (`eeg_bci/`). Libraries
+The ERD measurement, CSP and the classifier are written directly in NumPy (`eeg_bci/`). Libraries
 are used only to read the EDF files (MNE), for the band-pass filter (SciPy Butterworth)
 and for the eigenvalue solver (SciPy `eigh`).
 
@@ -204,7 +206,8 @@ rebuilt whenever the server restarts, so game rounds played there are not perman
 ## The accuracy agent (`eeg_bci/agent.py`)
 
 An AI agent that checks whether the accuracy numbers in this README hold up against the
-raw recordings. A Claude model gets four tools and decides what to look into:
+raw recordings. A Claude model gets five tools, four that run checks and one that
+hands in the report, and decides what to look into:
 
 | Tool | What it does |
 |---|---|
@@ -212,6 +215,7 @@ raw recordings. A Claude model gets four tools and decides what to look into:
 | `inspect_recordings` | Reports sampling rate, channels and left/right cue counts in the raw files |
 | `shuffle_control` | Scrambles the labels; accuracy should fall to about 50%, or answers are leaking |
 | `check_database` | Compares the stored true hands and the SQL accuracy with the recordings |
+| `submit_report` | Hands in the final report, with a verdict and explanation for each subject and task |
 
 The model picks the checks and explains the results, but it can't change a number: a report
 that skips a subject, or whose verdict contradicts the measurement, is refused and sent back.
@@ -335,3 +339,13 @@ free and offline.
 5. Click **Deploy**.
 
 </details>
+
+## How I used Claude Code
+
+I built this project with [Claude Code](https://code.claude.com/docs), an AI coding tool.
+
+- **Me:** I decided what to build, directed the work, reviewed it and tested it.
+- **Claude Code:** wrote code to my direction, reviewed code and created tests.
+
+The results don't rest on trusting either of us: the tests and the accuracy check above can be
+rerun by anyone.
