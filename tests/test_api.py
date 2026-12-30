@@ -23,6 +23,7 @@ def synthetic_model(monkeypatch):
     _, scores = cross_val_predict(trials, labels, n_filters=2)
     model["platt"] = fit_platt(scores, labels)
     monkeypatch.setattr(api, "get_model", lambda subject, task: model)
+    monkeypatch.setattr(api, "N_TIMES", trials.shape[2])
     test_x, test_y = synthetic(n_per_class=10, seed=1)   # unseen trials
     return test_x, test_y
 
@@ -63,6 +64,7 @@ def test_confidence_is_probability_of_predicted_label(synthetic_model):
     np.zeros((2, 5, 200)),        # wrong channel count (model has 6)
     np.zeros((6, 200)),           # one trial without the trial axis
     np.zeros((0, 6, 200)),        # no trials
+    np.random.default_rng(0).normal(size=(1, 6, 800)),   # not cut to the decoder's window
     np.full((1, 6, 200), 5.0),    # flat signal: nothing to decode
 ])
 def test_predict_rejects_wrong_shape(synthetic_model, bad):

@@ -23,7 +23,7 @@ from scratch in NumPy, served through a web app, a REST API and a SQL database.
 - **SQL database** (SQLite) of 900+ predictions in three linked tables.
 - **AI agent** that can check the published accuracies against the raw recordings, with code that
   refuses any report its measurements contradict.
-- **97 automated tests**, plus a script that recomputes all 20 published accuracies from the
+- **98 automated tests**, plus a script that recomputes all 20 published accuracies from the
   recordings. GitHub runs both on every change.
 
 **Built with** Python, NumPy, SciPy, SQLite, FastAPI, Streamlit, Plotly, Matplotlib, MNE,
@@ -60,7 +60,7 @@ flowchart TD
 |---|---|
 | `eeg_bci/` | The library: loading, filtering, decoder, scalp maps, database, checks and agent |
 | `scripts/` | Command-line tools that reproduce every number and figure here |
-| `tests/` | 97 tests |
+| `tests/` | 98 tests |
 | `docs/` | [How the code works](docs/how_it_works.md), step by step in plain language |
 
 **Try it:** play with the [live app](https://mind-to-motion.streamlit.app), or
@@ -324,7 +324,7 @@ On Windows, use `.venv\Scripts\python` instead of `.venv/bin/python`.
 
 ## Tests
 
-`.venv/bin/python -m pytest` runs 97 tests, about 10 s. Most use synthetic data with
+`.venv/bin/python -m pytest` runs 98 tests, about 10 s. Most use synthetic data with
 known answers; a few run the real pipeline on S007's recordings. The database tests use a
 temporary file, and the agent tests use a scripted stand-in for the AI model, so they are
 free and offline.

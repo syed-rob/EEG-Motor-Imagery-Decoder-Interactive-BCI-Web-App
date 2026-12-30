@@ -164,11 +164,9 @@ def predict(req: PredictRequest):
         raise HTTPException(422, "trials must be a rectangular 3-D array of numbers.")
     model = get_model(req.subject, req.task)
     n_channels = model["filters"].shape[1]
-    if trials.ndim != 3 or trials.shape[0] == 0 or trials.shape[1] != n_channels:
+    if trials.ndim != 3 or trials.shape[0] == 0 or trials.shape[1:] != (n_channels, N_TIMES):
         raise HTTPException(
-            422, f"trials must have shape (n_trials, {n_channels}, n_samples); got {trials.shape}.")
-    if trials.shape[2] < 2:
-        raise HTTPException(422, "each trial needs at least 2 samples per channel.")
+            422, f"trials must have shape (n_trials, {n_channels}, {N_TIMES}); got {trials.shape}.")
     if not np.isfinite(trials).all():
         raise HTTPException(422, "trials contain NaN or infinite values.")
     if (np.ptp(trials, axis=2) == 0).all(axis=1).any():

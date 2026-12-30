@@ -382,7 +382,7 @@ about 15 s):
 
 You can't check ERD or CSP on real brains, because nobody knows the true answer. So the tests build
 **synthetic data where the answer is known by hand**. `.venv/bin/python -m pytest` runs all
-**97 tests** (about 10 s). The table covers the core library.
+**98 tests** (about 10 s). The table covers the core library.
 
 | File | Tests | What they check |
 |---|---|---|
